@@ -112,9 +112,9 @@ function KitchenPrints({ orderId }: { orderId: string }) {
   const jobs = useQuery({
     queryKey: ['orders', 'kitchen-prints', orderId],
     queryFn: () =>
-      api<{ jobs: KitchenPrintJob[] }>(`/orders/${orderId}/kitchen-prints`).then(
-        (data) => data.jobs,
-      ),
+      api<{ jobs: KitchenPrintJob[] }>(
+        `/orders/${orderId}/kitchen-prints`,
+      ).then((data) => data.jobs),
     refetchInterval: (query) =>
       query.state.data?.some((job) =>
         ['PENDING', 'PRINTING'].includes(job.status),
