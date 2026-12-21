@@ -124,6 +124,8 @@ export function ConnectionStatus({ me, online }: { me: Me; online: boolean }) {
       <button
         type="button"
         className={`connection-pill connection-${tone(state)}`}
+        // Realtime link state (screens and E2E tests read it).
+        data-live={online && !down ? 'on' : 'off'}
         title={`${c.states[state]} — ${c.help[state]}`}
         aria-label={`${c.states[state]}. ${c.open}`}
         onClick={() => setOpen(true)}
@@ -223,11 +225,7 @@ function ConnectionDiagnostics({
         </div>
         <table className="table diagnostics-table">
           <tbody>
-            {admin &&
-              row(
-                c.serverUrl,
-                <code>{window.location.origin}</code>,
-              )}
+            {admin && row(c.serverUrl, <code>{window.location.origin}</code>)}
             {admin && row(c.lanAddress, window.location.hostname)}
             {admin &&
               row(
@@ -390,7 +388,10 @@ export function OfflineOrders({ compact = false }: { compact?: boolean }) {
               )}
               {(entry.status === 'FAILED' || entry.status === 'PENDING') && (
                 <div className="toolbar">
-                  <Button size="sm" onClick={() => retryOfflineOrder(entry.key)}>
+                  <Button
+                    size="sm"
+                    onClick={() => retryOfflineOrder(entry.key)}
+                  >
                     {c.retry}
                   </Button>
                   <Button

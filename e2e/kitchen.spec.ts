@@ -13,7 +13,9 @@ test('a paid POS order appears live on the kitchen screen and then on the queue 
   await expect(
     kitchen.getByRole('heading', { name: 'Oshxona ekrani' }),
   ).toBeVisible();
-  await expect(kitchen.locator('.live-dot.on')).toBeVisible();
+  await expect(
+    kitchen.locator('.connection-pill[data-live="on"]'),
+  ).toBeVisible();
 
   await signInOwner(page);
   await openNav(page, 'Kassa');
