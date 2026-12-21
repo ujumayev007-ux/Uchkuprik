@@ -287,6 +287,17 @@ describe.skipIf(!enabled)('two-way replication (Kassa <-> centre)', () => {
     expect(
       await hub.db.expense.count({ where: { tenantId, category: 'Bozorlik' } }),
     ).toBe(3);
+    // The Kassa's audit records reach the centre once each (append-only, by uid).
+    const kassaAudit = await spoke.db.auditLog.findMany({
+      where: { tenantId },
+      select: { uid: true, action: true },
+    });
+    const hubAudit = await hub.db.auditLog.findMany({
+      where: { tenantId, uid: { in: kassaAudit.map((row) => row.uid) } },
+      select: { uid: true, action: true },
+    });
+    expect(kassaAudit.length).toBeGreaterThan(0);
+    expect(hubAudit.length).toBe(kassaAudit.length);
   });
 
   it('the same row changed on both sides ends the same on both (later change wins)', async () => {

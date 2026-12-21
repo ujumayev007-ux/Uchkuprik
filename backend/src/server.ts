@@ -149,11 +149,12 @@ async function main(): Promise<void> {
       prisma,
       () => services.now?.() ?? new Date(),
     );
-  // Central server: capture changes of restaurants replicated with their Kassa server.
-  if (config.CONTROL_PLANE)
-    await ensureHubTriggers(prisma).catch((error: unknown) =>
-      services.logger.error({ error }, 'Replication triggers failed'),
-    );
+  // Capture triggers of an attached restaurant are refreshed at every start (central
+  // and Kassa server alike), so tables replicated since an update (audit records) are
+  // captured without attaching again. Nothing happens when nothing is attached.
+  await ensureHubTriggers(prisma).catch((error: unknown) =>
+    services.logger.error({ error }, 'Replication triggers failed'),
+  );
   const stopControl = services.controlRuntime
     ? services.controlRuntime.start()
     : () => undefined;

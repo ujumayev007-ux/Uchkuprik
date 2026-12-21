@@ -847,3 +847,20 @@ tr.is-highlight td {
 .print-queue p {
   margin: 4px 0 0;
 }
+
+/* Audit details: old/new values. */
+.audit-json {
+  max-height: 260px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: 12px;
+  background: var(--surface-2, rgba(127, 127, 127, 0.08));
+  padding: 8px;
+  border-radius: 6px;
+}
+.audit-diff {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+}

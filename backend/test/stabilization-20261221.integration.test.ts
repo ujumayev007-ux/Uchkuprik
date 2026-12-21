@@ -326,3 +326,69 @@ describe('employees', () => {
     expect(await s.audits('user.delete')).toBe(1);
   });
 });
+
+describe('audit log', () => {
+  it('filters by module, role and period and exports Excel, PDF and Word', async () => {
+    const s = await setup();
+    const cat = await s.category('Ichimliklar');
+    await patch(s.owner, `/menu/categories/${cat}`, { name: 'Salqin ichimliklar' });
+    const cashier = await addUser(ctx, s.tenant.tenant.id, {
+      username: 'kassir2',
+      roleIds: [s.tenant.roleId('cashier')],
+    });
+    const agent = ctx.agent();
+    await login(agent, s.tenant.slug, 'kassir2').expect(200);
+    // A cashier may not read the audit journal.
+    await agent.get('/api/audit-logs').expect(403);
+
+    const menu = (
+      await s.owner.get('/api/audit-logs?action=menu.').expect(200)
+    ).body.entries as { action: string; module: string; roles: string }[];
+    expect(menu.length).toBeGreaterThan(0);
+    expect(menu.every((e) => e.action.startsWith('menu.'))).toBe(true);
+    expect(menu.every((e) => e.module === 'menu')).toBe(true);
+
+    const byCashier = (
+      await s.owner.get('/api/audit-logs?role=cashier').expect(200)
+    ).body.entries as { actorUserId: string }[];
+    expect(byCashier.length).toBeGreaterThan(0);
+    expect(byCashier.every((e) => e.actorUserId === cashier.id)).toBe(true);
+
+    const future = new Date(Date.now() + 86_400_000).toISOString();
+    const none = await s.owner
+      .get(`/api/audit-logs?from=${encodeURIComponent(future)}`)
+      .expect(200);
+    expect(none.body.entries).toHaveLength(0);
+
+    for (const format of ['xlsx', 'pdf', 'docx'] as const) {
+      const file = await s.owner
+        .get(`/api/audit-logs/export?format=${format}&action=menu.`)
+        .buffer(true)
+        .parse((res, done) => {
+          const chunks: Buffer[] = [];
+          res.on('data', (chunk: Buffer) => chunks.push(chunk));
+          res.on('end', () => done(null, Buffer.concat(chunks)));
+        })
+        .expect(200);
+      expect(file.headers['content-disposition']).toContain(`.${format}`);
+      const body = file.body as Buffer;
+      expect(body.length).toBeGreaterThan(500);
+      expect(body.subarray(0, 4).toString('latin1')).toBe(
+        format === 'pdf' ? '%PDF' : 'PK\u0003\u0004',
+      );
+    }
+    expect(await s.audits('audit.export')).toBe(3);
+    await agent.get('/api/audit-logs/export?format=pdf').expect(403);
+  });
+
+  it('gives audit rows a global uid so they replicate', async () => {
+    const s = await setup();
+    await s.category('Uid');
+    const rows = await ctx.db.auditLog.findMany({
+      where: { tenantId: s.tenant.tenant.id },
+      select: { uid: true },
+    });
+    expect(rows.length).toBeGreaterThan(0);
+    expect(new Set(rows.map((r) => r.uid)).size).toBe(rows.length);
+  });
+});

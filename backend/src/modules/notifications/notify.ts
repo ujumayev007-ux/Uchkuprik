@@ -40,7 +40,7 @@ export const defaultTemplates: Record<NotificationEvent, string> = {
   'stock.out':
     '⛔ Tovar tugadi: {{item}}\nFilial: {{branch}} · Ombor: {{warehouse}}\nQoldiq: {{quantity}}\n🕒 {{time}}',
   'summary.daily':
-    '📊 Kunlik hisobot {{date}}\nBuyurtmalar: {{orders}}\nTushum: {{revenue}}\nBekor qilingan: {{cancelled}}\n{{branches}}\n🕒 {{time}}',
+    '📊 Kunlik hisobot {{date}}\nBuyurtmalar: {{orders}}\nTushum: {{revenue}}\nO‘rtacha chek: {{average}}\nTo‘lovlar: {{payments}}\nBozorlik: {{purchases}} · Boshqa xarajatlar: {{expenses}}\nBekor qilingan: {{cancelled}}\n{{branches}}\n🔎 Audit: {{audit}}\n🕒 {{time}}',
   report:
     '📊 Hisobot: {{period}}\nFilial: {{branch}}\nBuyurtmalar: {{orders}}\nSavdo: {{sales}}\nO‘rtacha chek: {{average}}\nTo‘lovlar: {{collected}}\nBekor qilingan: {{cancelled}}\n🕒 {{time}}',
   'report.auto':
@@ -298,6 +298,105 @@ export async function processNotificationJobs(services: Services, limit = 20) {
 
 const TASHKENT_OFFSET_MS = 5 * 60 * 60_000;
 
+const paymentLabels: Record<string, string> = {
+  CASH: 'Naqd',
+  CARD: 'Karta',
+  CLICK: 'Click',
+  PAYME: 'Payme',
+  UZUM: 'Uzum',
+  QR: 'QR',
+  LOYALTY: 'Ballar',
+  CREDIT: 'Nasiya',
+  OTHER: 'Boshqa',
+};
+
+/**
+ * The rest of the daily report for a restaurant or one branch: payments by method,
+ * average check, market purchases and expenses, and what the audit log says about the
+ * day (cancellations, refunds, deletions, refused attempts).
+ */
+async function dailyDetails(
+  tx: Tx,
+  tenantId: string,
+  branchId: string | null,
+  today: Date,
+  orders: number,
+  revenue: number,
+) {
+  const branch = branchId ? { branchId } : {};
+  const dayStart = new Date(today.getTime() - TASHKENT_OFFSET_MS);
+  const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60_000);
+  const [payments, expenses, audits] = await Promise.all([
+    tx.payment.groupBy({
+      by: ['method'],
+      where: { tenantId, ...branch, order: { businessDate: today } },
+      _sum: { amount: true },
+    }),
+    tx.expense.groupBy({
+      by: ['category'],
+      where: { tenantId, ...branch, date: today, approvalStatus: 'APPROVED' },
+      _sum: { amount: true },
+    }),
+    tx.auditLog.groupBy({
+      by: ['action', 'outcome'],
+      where: {
+        tenantId,
+        ...branch,
+        createdAt: { gte: dayStart, lt: dayEnd },
+        OR: [
+          { outcome: { not: 'SUCCESS' } },
+          {
+            action: {
+              in: [
+                'order.cancel',
+                'order.item.cancel',
+                'order.discount',
+                'payment.refund',
+                'purchase.cancel',
+                'expense.delete',
+              ],
+            },
+          },
+          { action: { endsWith: '.delete' } },
+        ],
+      },
+      _count: true,
+    }),
+  ]);
+  const count = (match: (action: string, outcome: string) => boolean) =>
+    audits
+      .filter((row) => match(row.action, row.outcome))
+      .reduce((sum, row) => sum + row._count, 0);
+  const market = expenses
+    .filter((row) => row.category === 'Bozorlik')
+    .reduce((sum, row) => sum + (row._sum.amount ?? 0), 0);
+  const other = expenses
+    .filter((row) => row.category !== 'Bozorlik')
+    .reduce((sum, row) => sum + (row._sum.amount ?? 0), 0);
+  return {
+    payments: payments.length
+      ? payments
+          .filter((row) => (row._sum.amount ?? 0) !== 0)
+          .map(
+            (row) =>
+              `${paymentLabels[row.method] ?? row.method}: ${money(row._sum.amount ?? 0)}`,
+          )
+          .join(' · ')
+      : '—',
+    average: money(orders ? revenue / orders : 0),
+    purchases: money(market),
+    expenses: money(other),
+    audit: [
+      `bekor qilish ${count((a, o) => o === 'SUCCESS' && (a === 'order.cancel' || a === 'order.item.cancel'))}`,
+      `qaytarish ${count((a, o) => o === 'SUCCESS' && a === 'payment.refund')}`,
+      `chegirma ${count((a, o) => o === 'SUCCESS' && a === 'order.discount')}`,
+      `o‘chirish ${count((a, o) => o === 'SUCCESS' && a.endsWith('.delete'))}`,
+      `rad etilgan urinish ${count((_a, o) => o === 'DENIED')}`,
+      `xato ${count((_a, o) => o === 'FAILURE')}`,
+    ].join(', '),
+  };
+}
+
 /** Sends the daily summary once per local day after the configured hour. */
 export async function runDailySummaries(services: Services, tenantId?: string) {
   const { db } = services;
@@ -389,12 +488,27 @@ export async function runDailySummaries(services: Services, tenantId?: string) {
             revenue: money(revenue),
             cancelled,
             branches: lines,
+            ...(await dailyDetails(
+              tx,
+              config.tenantId,
+              null,
+              today,
+              orders,
+              revenue,
+            )),
           },
           null,
           everywhere,
           {
             dedupeKey: `summary.daily:${date}`,
-            financialKeys: ['revenue', 'branches'],
+            financialKeys: [
+              'revenue',
+              'branches',
+              'payments',
+              'average',
+              'purchases',
+              'expenses',
+            ],
             now,
           },
         );
@@ -423,12 +537,26 @@ export async function runDailySummaries(services: Services, tenantId?: string) {
             revenue: money(row?._sum.total ?? 0),
             cancelled: branchCancelled,
             branches: `Filial: ${branch.name}`,
+            ...(await dailyDetails(
+              tx,
+              config.tenantId,
+              branch.id,
+              today,
+              row?._count ?? 0,
+              row?._sum.total ?? 0,
+            )),
           },
           branch.id,
           only,
           {
             dedupeKey: `summary.daily:${date}:${branch.id}`,
-            financialKeys: ['revenue'],
+            financialKeys: [
+              'revenue',
+              'payments',
+              'average',
+              'purchases',
+              'expenses',
+            ],
             now,
           },
         );

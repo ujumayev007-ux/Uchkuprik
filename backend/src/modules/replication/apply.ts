@@ -231,7 +231,12 @@ async function applyInner(
     return 'stale';
   }
 
-  const updatable = columns.filter((column) => !table.pk.includes(column));
+  // Audit records are append-only (a trigger refuses UPDATE): a copy that is already
+  // here is kept as it is.
+  const updatable =
+    table.name === 'audit_logs'
+      ? []
+      : columns.filter((column) => !table.pk.includes(column));
   const updates = updatable.map((column) => {
     const q = quoteIdent(column);
     if (table.additive.includes(column))

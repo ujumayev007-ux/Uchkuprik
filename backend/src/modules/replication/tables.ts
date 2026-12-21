@@ -13,7 +13,6 @@ import type { Db, Tx } from '../../db.js';
 export const EXCLUDED_TABLES = new Set([
   'devices',
   'sessions',
-  'audit_logs',
   'print_jobs',
   'notification_jobs',
   'webhook_deliveries',
@@ -34,6 +33,8 @@ export const EXCLUDED_TABLES = new Set([
 
 // Tables whose own id is a per-server sequence: replicated by their global `uid`.
 export const UID_TABLES = new Set([
+  // Audit records: insert-only, kept centrally too (2026-12-21).
+  'audit_logs',
   'stock_movements',
   'order_events',
   'loyalty_entries',

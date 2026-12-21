@@ -269,6 +269,8 @@ model Session {
 // Append-only. A database trigger rejects UPDATE and DELETE (see migration).
 model AuditLog {
   id          BigInt   @id @default(autoincrement())
+  // Global id: the record is replicated to the central server by it.
+  uid         String   @unique @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   tenantId    String?  @db.Uuid
   branchId    String?  @db.Uuid
   actorUserId String?  @db.Uuid
@@ -288,6 +290,8 @@ model AuditLog {
   @@index([tenantId, action, createdAt])
   @@index([tenantId, entityId])
   @@index([tenantId, actorUserId, createdAt])
+  @@index([tenantId, entityType, createdAt])
+  @@index([tenantId, branchId, createdAt])
   @@map("audit_logs")
 }
 

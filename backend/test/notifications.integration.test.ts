@@ -226,4 +226,50 @@ describe('Telegram notifications', () => {
       ).isDefault,
     ).toBe(true);
   });
+  it('daily report: payments, purchases and the day’s audit (mock Telegram)', async () => {
+    const s = await setup();
+    await put(s.owner, '/notifications/telegram', {
+      botToken: TOKEN,
+      dailySummaryHour: 0,
+    }).expect(200);
+    await post(s.owner, '/notifications/subscribers', {
+      name: 'Egasi',
+      chatId: '778',
+      events: ['summary.daily'],
+      financial: true,
+    }).expect(201);
+    const branchId = s.tenant.branch.id;
+    const now = new Date();
+    const today = new Date(
+      new Date(now.getTime() + 5 * 3_600_000).toISOString().slice(0, 10) +
+        'T00:00:00.000Z',
+    );
+    await ctx.db.expense.create({
+      data: {
+        tenantId: s.tenantId,
+        branchId,
+        category: 'Bozorlik',
+        amount: 50000,
+        date: today,
+        createdById: s.tenant.owner.id,
+      },
+    });
+    await ctx.db.auditLog.createMany({
+      data: [
+        { tenantId: s.tenantId, branchId, action: 'menu.product.delete', outcome: 'SUCCESS' },
+        { tenantId: s.tenantId, branchId, action: 'order.cancel', outcome: 'SUCCESS' },
+        { tenantId: s.tenantId, branchId, action: 'auth.login', outcome: 'DENIED' },
+      ],
+    });
+    sent.length = 0;
+    await runDailySummaries(services, s.tenantId);
+    await processNotificationJobs(services);
+    const message = sent.find((m) => m.chatId === '778');
+    expect(message?.text).toContain('Kunlik hisobot');
+    expect(message?.text).toContain('Bozorlik: 50 000 so‘m');
+    expect(message?.text).toContain('bekor qilish 1');
+    expect(message?.text).toContain('o‘chirish 1');
+    expect(message?.text).toContain('rad etilgan urinish 1');
+    expect(message?.text).toContain('O‘rtacha chek: 0 so‘m');
+  });
 });
