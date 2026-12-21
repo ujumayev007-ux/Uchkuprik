@@ -27,6 +27,9 @@ export type Table = {
   sortOrder: number;
   isActive: boolean;
   qrToken?: string;
+  // Temporarily closed (no new orders) and why.
+  closedAt?: string | null;
+  closedReason?: string | null;
 };
 export type Room = {
   id: string;
@@ -257,6 +260,41 @@ export function FloorPage() {
     }
   }
 
+  async function handleCloseTable(table: Table) {
+    if (table.closedAt) {
+      try {
+        await post(`/tables/${table.id}/open`);
+        toast(t.floor.tableOpened);
+        await refresh();
+      } catch (caught) {
+        toast(errorMessage(caught), 'error');
+      }
+      return;
+    }
+    const reason = window.prompt(t.floor.closeReasonAsk, '');
+    if (reason === null) return;
+    try {
+      await post(`/tables/${table.id}/close`, {
+        reason: reason.trim() || null,
+      });
+      toast(t.floor.tableClosed);
+      await refresh();
+    } catch (caught) {
+      toast(errorMessage(caught), 'error');
+    }
+  }
+
+  async function handleDeleteRoom(room: Room) {
+    if (!(await confirm(t.floor.deleteRoomConfirm))) return;
+    try {
+      const result = await del<{ deactivated: boolean }>(`/rooms/${room.id}`);
+      toast(result.deactivated ? t.floor.roomDeactivated : t.floor.roomDeleted);
+      await refresh();
+    } catch (caught) {
+      toast(errorMessage(caught), 'error');
+    }
+  }
+
   async function handleRestoreTable(table: Table) {
     if (!(await confirm(t.floor.restoreTableConfirm))) return;
     try {
@@ -448,6 +486,13 @@ export function FloorPage() {
                       >
                         {t.common.edit}
                       </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => void handleDeleteRoom(room)}
+                      >
+                        {t.common.delete}
+                      </Button>
                     </div>
                   )}
                 </header>
@@ -493,6 +538,9 @@ export function FloorPage() {
                         </div>
                         {!table.isActive && (
                           <Badge tone="warning">{t.common.inactive}</Badge>
+                        )}
+                        {table.isActive && table.closedAt && (
+                          <Badge tone="danger">{t.floor.closed}</Badge>
                         )}
                       </div>
                       <span className="muted">
@@ -541,6 +589,16 @@ export function FloorPage() {
                                 }}
                               >
                                 {t.floor.rotateQr}
+                              </button>
+                              <button
+                                type="button"
+                                className="text-link"
+                                title={table.closedReason ?? undefined}
+                                onClick={() => void handleCloseTable(table)}
+                              >
+                                {table.closedAt
+                                  ? t.floor.openTable
+                                  : t.floor.closeTable}
                               </button>
                               <button
                                 type="button"

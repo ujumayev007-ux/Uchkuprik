@@ -71,6 +71,8 @@ export function floorRouter(services: Services) {
           seats: table.seats,
           sortOrder: table.sortOrder,
           isActive: table.isActive,
+          closedAt: table.closedAt,
+          closedReason: table.closedReason,
           // QR tokens are needed only by managers who print table codes.
           ...(manageView ? { qrToken: table.qrToken } : {}),
         })),
@@ -255,6 +257,128 @@ export function floorRouter(services: Services) {
   ] as const;
 
   // Delete / deactivate an individual dining table safely
+  // Hall: deleted when nothing ever referenced it; otherwise deactivated together with
+  // its tables (old orders and reports keep their names). Never with active orders.
+  router.delete('/rooms/:id', ...manage, async (req, res) => {
+    const auth = getAuth(res);
+    const id = parse(z.uuid(), req.params.id);
+    const result = await db.$transaction(async (tx) => {
+      const room = await tx.room.findFirst({
+        where: { id, tenantId: auth.tenantId },
+        include: { tables: { select: { id: true } } },
+      });
+      if (!room) throw errors.notFound();
+      await resolveBranch(tx, auth, room.branchId);
+      const tableIds = room.tables.map((table) => table.id);
+      const active = tableIds.length
+        ? await tx.order.count({
+            where: {
+              tenantId: auth.tenantId,
+              tableId: { in: tableIds },
+              status: { in: [...ACTIVE_ORDER_STATUSES] },
+            },
+          })
+        : 0;
+      if (active > 0)
+        throw new AppError(409, 'ROOM_HAS_ACTIVE_ORDERS', 'roomHasActiveOrders');
+      const history = tableIds.length
+        ? await tx.order.count({
+            where: { tenantId: auth.tenantId, tableId: { in: tableIds } },
+          })
+        : 0;
+      const deactivated = tableIds.length > 0 && history > 0;
+      if (deactivated) {
+        await tx.diningTable.updateMany({
+          where: { tenantId: auth.tenantId, roomId: id },
+          data: { isActive: false },
+        });
+        await tx.room.update({ where: { id }, data: { isActive: false } });
+      } else {
+        await tx.diningTable.deleteMany({
+          where: { tenantId: auth.tenantId, roomId: id },
+        });
+        await tx.room.delete({ where: { id } });
+      }
+      await audit(tx, req, {
+        tenantId: auth.tenantId,
+        branchId: room.branchId,
+        actorUserId: auth.userId,
+        action: deactivated ? 'room.deactivate' : 'room.delete',
+        entityType: 'room',
+        entityId: id,
+        data: { name: room.name, tables: tableIds.length, deactivated },
+      });
+      return { ok: true, deactivated };
+    });
+    res.json(result);
+  });
+
+  // Temporarily closed table (repair, reserved): visible, but takes no new orders.
+  router.post('/tables/:id/close', ...manage, async (req, res) => {
+    const auth = getAuth(res);
+    const id = parse(z.uuid(), req.params.id);
+    const { reason } = parse(
+      z.object({ reason: z.string().trim().max(200).nullable().optional() }),
+      req.body ?? {},
+    );
+    await db.$transaction(async (tx) => {
+      const table = await tx.diningTable.findFirst({
+        where: { id, tenantId: auth.tenantId },
+      });
+      if (!table) throw errors.notFound();
+      await resolveBranch(tx, auth, table.branchId);
+      const active = await tx.order.count({
+        where: {
+          tenantId: auth.tenantId,
+          tableId: id,
+          status: { in: [...ACTIVE_ORDER_STATUSES] },
+        },
+      });
+      if (active > 0)
+        throw new AppError(409, 'TABLE_HAS_ACTIVE_ORDERS', 'tableHasOrder');
+      await tx.diningTable.update({
+        where: { id },
+        data: { closedAt: new Date(), closedReason: reason ?? null },
+      });
+      await audit(tx, req, {
+        tenantId: auth.tenantId,
+        branchId: table.branchId,
+        actorUserId: auth.userId,
+        action: 'table.close',
+        entityType: 'table',
+        entityId: id,
+        data: { name: table.name, reason: reason ?? null },
+      });
+    });
+    res.json({ ok: true });
+  });
+
+  router.post('/tables/:id/open', ...manage, async (req, res) => {
+    const auth = getAuth(res);
+    const id = parse(z.uuid(), req.params.id);
+    await db.$transaction(async (tx) => {
+      const table = await tx.diningTable.findFirst({
+        where: { id, tenantId: auth.tenantId },
+      });
+      if (!table) throw errors.notFound();
+      await resolveBranch(tx, auth, table.branchId);
+      await tx.diningTable.update({
+        where: { id },
+        data: { closedAt: null, closedReason: null },
+      });
+      await audit(tx, req, {
+        tenantId: auth.tenantId,
+        branchId: table.branchId,
+        actorUserId: auth.userId,
+        action: 'table.open',
+        entityType: 'table',
+        entityId: id,
+        data: { name: table.name },
+      });
+    });
+    res.json({ ok: true });
+  });
+
   router.delete('/tables/:id', ...manage, async (req, res) => {
     const auth = getAuth(res);
     const id = parse(z.uuid(), req.params.id);

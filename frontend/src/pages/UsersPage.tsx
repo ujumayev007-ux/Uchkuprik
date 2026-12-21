@@ -17,7 +17,7 @@ import {
   useToast,
 } from '../components/ui';
 import { t } from '../i18n';
-import { api, patch, post } from '../lib/api';
+import { api, patch, post, del } from '../lib/api';
 import { formatDateTime } from '../lib/format';
 
 export type Role = {
@@ -494,6 +494,19 @@ export function UsersPage() {
                                 {t.users.enable}
                               </button>
                             ))}
+                          {user.id !== me?.userId && (
+                            <button
+                              className="danger"
+                              onClick={async () => {
+                                if (await confirm(t.users.deleteConfirm))
+                                  await action(() =>
+                                    del(`/users/${user.id}`),
+                                  );
+                              }}
+                            >
+                              {t.users.deleteUser}
+                            </button>
+                          )}
                         </div>
                       </details>
                     </td>

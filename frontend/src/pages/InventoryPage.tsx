@@ -19,7 +19,7 @@ import {
   useToast,
 } from '../components/ui';
 import { t } from '../i18n';
-import { api, patch, post } from '../lib/api';
+import { api, del, errorMessage, patch, post } from '../lib/api';
 import { formatDateTime, formatMoney } from '../lib/format';
 import { InventoryExportDialog } from './InventoryExportDialog';
 import { MarketTab } from './MarketTab';
@@ -626,6 +626,29 @@ function StockTab() {
   >(null);
   const [search, setSearch] = useState('');
   const manage = can(me, 'inventory.manage');
+  // Deactivate / reactivate / delete (archived instead when history refers to it).
+  const itemAction = async (
+    item: StockItem,
+    action: 'deactivate' | 'reactivate' | 'delete',
+  ) => {
+    const text = t.inventory.lifecycle;
+    if (action !== 'reactivate' && !window.confirm(text.confirm[action]))
+      return;
+    try {
+      if (action === 'delete') {
+        const result = await del<{ archived: boolean }>(
+          `/inventory/items/${item.id}`,
+        );
+        toast(result.archived ? text.archived : text.deleted);
+      } else {
+        await post(`/inventory/items/${item.id}/status`, { action });
+        toast(t.common.saved);
+      }
+      await client.invalidateQueries({ queryKey: ['inventory'] });
+    } catch (caught) {
+      toast(errorMessage(caught), 'error');
+    }
+  };
   const done = async () => {
     setDialog(null);
     toast(t.common.saved);
@@ -799,6 +822,27 @@ function StockTab() {
                         onClick={() => setDialog({ kind: 'item', item })}
                       >
                         {t.common.edit}
+                      </Button>{' '}
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() =>
+                          void itemAction(
+                            item,
+                            item.isActive ? 'deactivate' : 'reactivate',
+                          )
+                        }
+                      >
+                        {item.isActive
+                          ? t.inventory.lifecycle.deactivate
+                          : t.inventory.lifecycle.reactivate}
+                      </Button>{' '}
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => void itemAction(item, 'delete')}
+                      >
+                        {t.inventory.lifecycle.delete}
                       </Button>
                     </td>
                   )}

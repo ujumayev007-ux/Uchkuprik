@@ -217,6 +217,17 @@ export const messages = {
     'Bu qurilma restoranning ruxsat etilgan tarmog‘ida emas. Restoran Wi‑Fi yoki LAN tarmog‘iga ulaning. Istisno faqat dastur sotuvchisi tomonidan beriladi.',
   itemInPreparation:
     'Bu taom oshxonada tayyorlanmoqda. Avval uni bekor qilishni so‘rang — oshpaz tasdiqlaydi.',
+  tableClosed:
+    'Bu stol vaqtincha yopilgan. Boshqa stolni tanlang yoki administrator stolni ochsin.',
+  roomHasActiveOrders:
+    'Bu zaldagi stollarda faol buyurtma bor. Avval buyurtmalarni yoping, keyin zalni o‘chiring.',
+  categoryHasChildren:
+    'Bu kategoriya ichida faol kichik kategoriyalar bor. Avval ularni boshqa kategoriyaga o‘tkazing yoki arxivlang.',
+  stockItemInUse:
+    'Bu mahsulot retseptlarda ishlatilmoqda. Avval uni retseptlardan olib tashlang yoki faqat faolsizlantiring.',
+  userHasHistory:
+    'Bu xodimning buyurtma va to‘lov tarixi bor, shuning uchun u butunlay o‘chirilmaydi: hisobi yopildi va ro‘yxatdan olib tashlandi, tarix saqlanib qoldi.',
+  cannotDeleteSelf: 'O‘zingizni o‘chira olmaysiz.',
 } as const;
 
 export type MessageKey = keyof typeof messages;

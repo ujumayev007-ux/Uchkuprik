@@ -200,6 +200,7 @@ export function ordersRouter(services: Services) {
       where: { id: tableId, tenantId: auth.tenantId, branchId, isActive: true },
     });
     if (!table) throw errors.validation([{ path: 'tableId' }]);
+    if (table.closedAt) throw new AppError(409, 'TABLE_CLOSED', 'tableClosed');
     return table.id;
   };
 

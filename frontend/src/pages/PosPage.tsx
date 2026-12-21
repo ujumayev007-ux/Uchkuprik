@@ -776,8 +776,13 @@ export function PosPage() {
                 <option value="">{t.ordering.noTable}</option>
               )}
               {tables.map((table) => (
-                <option key={table.id} value={table.id}>
+                <option
+                  key={table.id}
+                  value={table.id}
+                  disabled={!!table.closedAt}
+                >
                   {table.room} · {table.name}
+                  {table.closedAt ? ` (${t.floor.closed})` : ''}
                 </option>
               ))}
             </select>

@@ -133,8 +133,11 @@ export function inventoryRouter(services: Services) {
     ) {
       throw errors.forbidden();
     }
-    const { branchId } = parse(
-      z.object({ branchId: z.uuid().optional() }),
+    const { branchId, archived } = parse(
+      z.object({
+        branchId: z.uuid().optional(),
+        archived: z.enum(['0', '1']).optional(),
+      }),
       req.query,
     );
     const branch = await resolveBranch(db, auth, branchId);
@@ -142,7 +145,11 @@ export function inventoryRouter(services: Services) {
       defaultWarehouse(tx, auth.tenantId, branch.id),
     );
     const items = await db.stockItem.findMany({
-      where: { tenantId: auth.tenantId },
+      // Archived items only when asked (the archive view); they never come back by chance.
+      where: {
+        tenantId: auth.tenantId,
+        ...(archived === '1' ? {} : { archivedAt: null }),
+      },
       orderBy: { name: 'asc' },
       include: {
         units: { orderBy: { factor: 'asc' } },
@@ -163,6 +170,7 @@ export function inventoryRouter(services: Services) {
           unitLabel: baseUnitLabels[item.baseUnit],
           minStock: item.minStock.toString(),
           isActive: item.isActive,
+          archivedAt: item.archivedAt,
           units: item.units.map((unit) => ({
             name: unit.name,
             factor: unit.factor.toString(),
@@ -260,6 +268,89 @@ export function inventoryRouter(services: Services) {
       if (isUniqueViolation(error)) throw errors.conflict();
       throw error;
     }
+  });
+
+  // Deactivate / reactivate / archive / restore an inventory item. Archived items are
+  // hidden from lists (shown with ?archived=1), their movements and reports stay.
+  router.post('/inventory/items/:id/status', ...manage, async (req, res) => {
+    const auth = getAuth(res);
+    const id = parse(z.uuid(), req.params.id);
+    const { action } = parse(
+      z.object({
+        action: z.enum(['deactivate', 'reactivate', 'archive', 'restore']),
+      }),
+      req.body,
+    );
+    await db.$transaction(async (tx) => {
+      const item = await tx.stockItem.findFirst({
+        where: { id, tenantId: auth.tenantId },
+      });
+      if (!item) throw errors.notFound();
+      const data =
+        action === 'deactivate'
+          ? { isActive: false }
+          : action === 'reactivate'
+            ? { isActive: true, archivedAt: null }
+            : action === 'archive'
+              ? { isActive: false, archivedAt: new Date() }
+              : { isActive: true, archivedAt: null };
+      await tx.stockItem.update({ where: { id }, data });
+      await audit(tx, req, {
+        tenantId: auth.tenantId,
+        actorUserId: auth.userId,
+        action: `inventory.item.${action}`,
+        entityType: 'stock_item',
+        entityId: id,
+        data: {
+          name: item.name,
+          before: { isActive: item.isActive, archivedAt: item.archivedAt },
+          after: data,
+        },
+      });
+    });
+    res.json({ ok: true });
+  });
+
+  // Delete: only an item nothing ever referenced (no movements, purchases, balances).
+  // Used in a recipe: refused with the reason. Otherwise it is archived instead.
+  router.delete('/inventory/items/:id', ...manage, async (req, res) => {
+    const auth = getAuth(res);
+    const id = parse(z.uuid(), req.params.id);
+    const item = await db.stockItem.findFirst({
+      where: { id, tenantId: auth.tenantId },
+    });
+    if (!item) throw errors.notFound();
+    const inRecipes = await db.recipeLine.count({
+      where: { tenantId: auth.tenantId, stockItemId: id },
+    });
+    if (inRecipes > 0)
+      throw new AppError(409, 'STOCK_ITEM_IN_USE', 'stockItemInUse');
+    let archived = false;
+    try {
+      await db.$transaction(async (tx) => {
+        await tx.stockBalance.deleteMany({
+          where: { tenantId: auth.tenantId, stockItemId: id, quantity: 0 },
+        });
+        await tx.stockItem.delete({ where: { id } });
+      });
+    } catch (error) {
+      // Referenced by history (movements, purchases, batches...): keep it, archived.
+      if ((error as { code?: string })?.code !== 'P2003') throw error;
+      archived = true;
+      await db.stockItem.update({
+        where: { id },
+        data: { isActive: false, archivedAt: new Date() },
+      });
+    }
+    await audit(db, req, {
+      tenantId: auth.tenantId,
+      actorUserId: auth.userId,
+      action: archived ? 'inventory.item.archive' : 'inventory.item.delete',
+      entityType: 'stock_item',
+      entityId: id,
+      data: { name: item.name, archived },
+    });
+    res.json({ ok: true, archived });
   });
 
   router.patch('/inventory/items/:id', ...manage, async (req, res) => {

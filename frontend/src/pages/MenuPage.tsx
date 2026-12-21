@@ -21,7 +21,7 @@ import { t } from '../i18n';
 import { StationTemplateDialog } from './StationTemplateDialog';
 import { CombosTab } from './CombosTab';
 import { BrandSelect } from '../lib/brands';
-import { api, del, patch, post } from '../lib/api';
+import { api, del, errorMessage, patch, post } from '../lib/api';
 import { formatMoney } from '../lib/format';
 import { RecipeDialog } from '../components/RecipeDialog';
 import { ProductImageField } from '../components/ProductImageField';
@@ -64,6 +64,8 @@ export type Category = {
   brandId: string | null;
   sortOrder: number;
   isActive: boolean;
+  // Archived: kept for old orders and reports, hidden and inactive.
+  archivedAt?: string | null;
 };
 export type ModifierOption = {
   id: string;
@@ -210,6 +212,53 @@ function CategoryForm({
         <Button type="submit" variant="primary" busy={busy}>
           {t.common.save}
         </Button>
+        {category && !category.archivedAt && (
+          <Button
+            variant="ghost"
+            busy={busy}
+            onClick={async () => {
+              if (!window.confirm(t.menu.categoryDeleteConfirm)) return;
+              setBusy(true);
+              setError(null);
+              try {
+                const result = await del<{ archived: boolean }>(
+                  `/menu/categories/${category.id}`,
+                );
+                window.alert(
+                  result.archived
+                    ? t.menu.categoryArchived
+                    : t.menu.categoryDeleted,
+                );
+                onDone();
+              } catch (caught) {
+                setError(caught);
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            {t.menu.categoryDelete}
+          </Button>
+        )}
+        {category?.archivedAt && (
+          <Button
+            busy={busy}
+            onClick={async () => {
+              setBusy(true);
+              setError(null);
+              try {
+                await post(`/menu/categories/${category.id}/restore`);
+                onDone();
+              } catch (caught) {
+                setError(caught);
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            {t.menu.categoryRestore}
+          </Button>
+        )}
       </div>
     </form>
   );
@@ -907,6 +956,26 @@ export function MenuPage() {
   const [recipeFor, setRecipeFor] = useState<Product | null>(null);
   const [importing, setImporting] = useState(false);
   const refresh = () => client.invalidateQueries({ queryKey: ['menu'] });
+  // ↑↓: swaps a category with its neighbour among the categories of the same parent.
+  const moveCategory = async (id: string, step: -1 | 1) => {
+    const all = menu.data?.categories ?? [];
+    const self = all.find((category) => category.id === id);
+    if (!self) return;
+    const siblings = all
+      .filter((category) => category.parentId === self.parentId)
+      .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
+    const index = siblings.findIndex((category) => category.id === id);
+    const target = index + step;
+    if (target < 0 || target >= siblings.length) return;
+    const ids = siblings.map((category) => category.id);
+    [ids[index], ids[target]] = [ids[target]!, ids[index]!];
+    try {
+      await post('/menu/categories/reorder', { ids });
+      await refresh();
+    } catch (caught) {
+      toast(errorMessage(caught), 'error');
+    }
+  };
   const tree = useMemo(
     () => categoryTree(menu.data?.categories ?? []),
     [menu.data],
@@ -1104,15 +1173,34 @@ export function MenuPage() {
                   onClick={() => setCategoryId(category.id)}
                 >
                   {category.name}
+                  {category.archivedAt ? ` (${t.menu.archived})` : ''}
                 </button>
                 {manage && (
-                  <button
-                    className="icon-button small"
-                    aria-label={`${t.menu.editCategory}: ${category.name}`}
-                    onClick={() => setDialog({ kind: 'category', category })}
-                  >
-                    ✎
-                  </button>
+                  <>
+                    <button
+                      className="icon-button small"
+                      aria-label={`${t.menu.moveUp}: ${category.name}`}
+                      title={t.menu.moveUp}
+                      onClick={() => void moveCategory(category.id, -1)}
+                    >
+                      ↑
+                    </button>
+                    <button
+                      className="icon-button small"
+                      aria-label={`${t.menu.moveDown}: ${category.name}`}
+                      title={t.menu.moveDown}
+                      onClick={() => void moveCategory(category.id, 1)}
+                    >
+                      ↓
+                    </button>
+                    <button
+                      className="icon-button small"
+                      aria-label={`${t.menu.editCategory}: ${category.name}`}
+                      onClick={() => setDialog({ kind: 'category', category })}
+                    >
+                      ✎
+                    </button>
+                  </>
                 )}
               </div>
             ))}

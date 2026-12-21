@@ -312,6 +312,7 @@ export function menuRouter(services: Services) {
           brandId: category.brandId,
           sortOrder: category.sortOrder,
           isActive: category.isActive,
+          archivedAt: category.archivedAt,
         })),
         products: products
           .filter((product) => shownIds.has(product.categoryId))
@@ -399,6 +400,108 @@ export function menuRouter(services: Services) {
       return created;
     });
     res.status(201).json({ id: category.id });
+  });
+
+  // Category: deleted when nothing ever used it; otherwise archived (inactive, hidden,
+  // kept for old orders and reports) together with its products. Active sub-categories
+  // must be moved or archived first.
+  router.delete('/menu/categories/:id', ...manage, async (req, res) => {
+    const auth = getAuth(res);
+    const id = parse(z.uuid(), req.params.id);
+    const result = await db.$transaction(async (tx) => {
+      const category = await tx.menuCategory.findFirst({
+        where: { id, tenantId: auth.tenantId },
+      });
+      if (!category) throw errors.notFound();
+      const children = await tx.menuCategory.count({
+        where: { tenantId: auth.tenantId, parentId: id, archivedAt: null },
+      });
+      if (children > 0)
+        throw new AppError(409, 'CATEGORY_HAS_CHILDREN', 'categoryHasChildren');
+      const products = await tx.product.count({
+        where: { tenantId: auth.tenantId, categoryId: id },
+      });
+      const anyChildren = await tx.menuCategory.count({
+        where: { tenantId: auth.tenantId, parentId: id },
+      });
+      const archived = products > 0 || anyChildren > 0;
+      if (archived) {
+        await tx.menuCategory.update({
+          where: { id },
+          data: { isActive: false, archivedAt: new Date() },
+        });
+        await tx.product.updateMany({
+          where: { tenantId: auth.tenantId, categoryId: id, isActive: true },
+          data: { isActive: false },
+        });
+      } else await tx.menuCategory.delete({ where: { id } });
+      await audit(tx, req, {
+        tenantId: auth.tenantId,
+        actorUserId: auth.userId,
+        action: archived ? 'menu.category.archive' : 'menu.category.delete',
+        entityType: 'menu_category',
+        entityId: id,
+        data: { name: category.name, products, archived },
+      });
+      return { ok: true, archived };
+    });
+    services.events?.publish({ type: 'menu.changed', tenantId: auth.tenantId });
+    res.json(result);
+  });
+
+  router.post('/menu/categories/:id/restore', ...manage, async (req, res) => {
+    const auth = getAuth(res);
+    const id = parse(z.uuid(), req.params.id);
+    await db.$transaction(async (tx) => {
+      const category = await tx.menuCategory.findFirst({
+        where: { id, tenantId: auth.tenantId },
+      });
+      if (!category) throw errors.notFound();
+      await tx.menuCategory.update({
+        where: { id },
+        data: { isActive: true, archivedAt: null },
+      });
+      await audit(tx, req, {
+        tenantId: auth.tenantId,
+        actorUserId: auth.userId,
+        action: 'menu.category.restore',
+        entityType: 'menu_category',
+        entityId: id,
+        data: { name: category.name },
+      });
+    });
+    services.events?.publish({ type: 'menu.changed', tenantId: auth.tenantId });
+    res.json({ ok: true });
+  });
+
+  // New order of categories (drag or ↑↓ in the menu page): ids in the wanted order.
+  router.post('/menu/categories/reorder', ...manage, async (req, res) => {
+    const auth = getAuth(res);
+    const { ids } = parse(
+      z.object({ ids: z.array(z.uuid()).min(1).max(500) }),
+      req.body,
+    );
+    await db.$transaction(async (tx) => {
+      const found = await tx.menuCategory.count({
+        where: { tenantId: auth.tenantId, id: { in: ids } },
+      });
+      if (found !== new Set(ids).size)
+        throw errors.validation([{ path: 'ids' }]);
+      for (const [index, id] of ids.entries())
+        await tx.menuCategory.update({
+          where: { id },
+          data: { sortOrder: index * 10 },
+        });
+      await audit(tx, req, {
+        tenantId: auth.tenantId,
+        actorUserId: auth.userId,
+        action: 'menu.category.reorder',
+        entityType: 'menu_category',
+        data: { ids },
+      });
+    });
+    services.events?.publish({ type: 'menu.changed', tenantId: auth.tenantId });
+    res.json({ ok: true });
   });
 
   router.patch('/menu/categories/:id', ...manage, async (req, res) => {

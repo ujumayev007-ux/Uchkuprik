@@ -183,6 +183,9 @@ export const uz = {
     lastLogin: 'Oxirgi kirish',
     disableConfirm:
       'Xodimning barcha seanslari yakunlanadi va u tizimga kira olmaydi. Davom etasizmi?',
+    deleteUser: 'Xodimni o‘chirish',
+    deleteConfirm:
+      'Xodim ro‘yxatdan olib tashlanadi, seanslari va PIN-kodi o‘chiriladi. Uning buyurtma, to‘lov va audit tarixi saqlanib qoladi. Davom etasizmi?',
     created: 'Xodim qo‘shildi.',
     pinSaved: 'PIN-kod saqlandi.',
     passwordSaved: 'Yangi parol o‘rnatildi. Xodim kirishda uni almashtiradi.',
@@ -461,6 +464,18 @@ export const uz = {
     deleteTableConfirm: 'Stol o‘chirilsinmi (nofaol qilinsinmi)?',
     restoreTable: 'Qayta tiklash',
     restoreTableConfirm: 'Stol qayta tiklansinmi?',
+    closed: 'Vaqtincha yopiq',
+    closeTable: 'Vaqtincha yopish',
+    openTable: 'Ochish',
+    closeReasonAsk:
+      'Stol vaqtincha yopiladi: unga yangi buyurtma berib bo‘lmaydi. Sababi (ixtiyoriy):',
+    tableClosed: 'Stol vaqtincha yopildi.',
+    tableOpened: 'Stol ochildi.',
+    deleteRoomConfirm:
+      'Zal o‘chirilsinmi? Stollarida buyurtma tarixi bo‘lsa, zal va stollar o‘chirilmaydi, faqat faolsizlantiriladi (hisobotlar saqlanadi).',
+    roomDeleted: 'Zal o‘chirildi.',
+    roomDeactivated:
+      'Zal stollarida buyurtma tarixi bor: zal va stollar faolsizlantirildi, tarix saqlandi.',
     deleteSelected: 'Tanlanganlarni o‘chirish',
     restoreSelected: 'Tanlanganlarni tiklash',
     deleteSelectedConfirm: '{count} ta tanlangan stol o‘chirilsinmi?',
@@ -482,6 +497,16 @@ export const uz = {
     categories: 'Kategoriyalar',
     addCategory: 'Kategoriya qo‘shish',
     editCategory: 'Kategoriyani tahrirlash',
+    moveUp: 'Yuqoriga',
+    moveDown: 'Pastga',
+    archived: 'arxivda',
+    categoryDelete: 'O‘chirish / arxivlash',
+    categoryDeleteConfirm:
+      'Kategoriya o‘chirilsinmi? Unda mahsulotlar bo‘lsa, o‘chirilmaydi: kategoriya va mahsulotlari yashiriladi (arxivlanadi), eski buyurtmalar va hisobotlar saqlanadi.',
+    categoryDeleted: 'Kategoriya o‘chirildi.',
+    categoryArchived:
+      'Kategoriyada mahsulotlar bor edi: u arxivlandi va menyudan yashirildi. Kerak bo‘lsa «Tiklash» bilan qaytarasiz.',
+    categoryRestore: 'Arxivdan tiklash',
     parentCategory: 'Asosiy kategoriya',
     noParent: 'Yuqori daraja',
     allProducts: 'Barcha taomlar',
@@ -1493,6 +1518,20 @@ export const uz = {
     waste: 'Chiqitga chiqarish',
     adjust: 'Tuzatish',
     stocktake: 'Inventarizatsiya',
+    lifecycle: {
+      deactivate: 'Faolsizlantirish',
+      reactivate: 'Faollashtirish',
+      delete: 'O‘chirish',
+      deleted: 'Mahsulot o‘chirildi.',
+      archived:
+        'Mahsulotning kirim-chiqim tarixi bor: u o‘chirilmadi, arxivlandi (ro‘yxatdan yashirildi, hisobotlar saqlandi).',
+      confirm: {
+        deactivate:
+          'Mahsulot faolsizlantiriladi: yangi kirim va tanlovlarda ko‘rinmaydi, qoldig‘i va tarixi saqlanadi. Davom etasizmi?',
+        delete:
+          'Mahsulot o‘chirilsinmi? Kirim-chiqim tarixi bo‘lsa, o‘chirilmaydi — arxivlanadi. Retseptda ishlatilsa, rad etiladi.',
+      },
+    },
     quantityEdit: {
       search: 'Mahsulot qidirish (nomi yoki kodi)',
       notFound: 'Bunday mahsulot topilmadi.',

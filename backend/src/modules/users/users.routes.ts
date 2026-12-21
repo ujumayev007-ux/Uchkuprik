@@ -345,6 +345,57 @@ export function usersRouter(services: Services) {
     res.json({ ok: true });
   });
 
+  // Delete an employee. The record itself is never erased (orders, payments, shifts and
+  // the audit log point to it): the account is closed, its sessions and PIN removed, it
+  // leaves every list, and its login name is freed for a new employee.
+  router.delete('/users/:id', ...manage, async (req, res) => {
+    const auth = getAuth(res);
+    const id = parse(z.uuid(), req.params.id);
+    if (id === auth.userId)
+      throw new AppError(403, 'CANNOT_DELETE_SELF', 'cannotDeleteSelf');
+    const result = await db.$transaction(async (tx) => {
+      const target = await loadTarget(tx, auth, id);
+      const history =
+        (await tx.order.count({
+          where: {
+            tenantId: auth.tenantId,
+            createdById: id,
+          },
+        })) > 0;
+      const stamp = Date.now().toString(36);
+      await tx.user.update({
+        where: { id },
+        data: {
+          status: 'DISABLED',
+          deletedAt: now(),
+          pinHash: null,
+          // Frees the login name; the users_username_format check allows [a-z0-9._-]{3,40}.
+          username: `${target.username.slice(0, 40 - stamp.length - 3)}.d-${stamp}`,
+        },
+      });
+      await tx.session.updateMany({
+        where: { userId: id, revokedAt: null },
+        data: { revokedAt: now(), revokeReason: 'user_deleted' },
+      });
+      await assertOwnerRemains(tx, auth.tenantId);
+      await audit(tx, req, {
+        tenantId: auth.tenantId,
+        actorUserId: auth.userId,
+        action: 'user.delete',
+        entityType: 'user',
+        entityId: id,
+        data: {
+          username: target.username,
+          displayName: target.displayName,
+          roles: target.roles.map(({ role }) => role.name),
+          hadHistory: history,
+        },
+      });
+      return { ok: true, hadHistory: history };
+    });
+    res.json(result);
+  });
+
   router.post('/users/:id/status', ...manage, async (req, res) => {
     const auth = getAuth(res);
     const id = parse(z.uuid(), req.params.id);

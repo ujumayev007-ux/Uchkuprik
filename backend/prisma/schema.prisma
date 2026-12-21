@@ -365,18 +365,21 @@ model Room {
 }
 
 model DiningTable {
-  id        String   @id @default(uuid(7)) @db.Uuid
-  tenantId  String   @db.Uuid
-  branchId  String   @db.Uuid
-  roomId    String   @db.Uuid
-  name      String
-  seats     Int      @default(4)
+  id           String    @id @default(uuid(7)) @db.Uuid
+  tenantId     String    @db.Uuid
+  branchId     String    @db.Uuid
+  roomId       String    @db.Uuid
+  name         String
+  seats        Int       @default(4)
   // Opaque token for table QR menus (Phase 7); rotate to invalidate printed codes.
-  qrToken   String   @unique
-  sortOrder Int      @default(0)
-  isActive  Boolean  @default(true)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  qrToken      String    @unique
+  sortOrder    Int       @default(0)
+  isActive     Boolean   @default(true)
+  // Temporarily closed: no new orders until opened again.
+  closedAt     DateTime?
+  closedReason String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
 
   room   Room   @relation(fields: [tenantId, roomId], references: [tenantId, id], onDelete: Restrict)
   branch Branch @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: Restrict)
@@ -390,18 +393,20 @@ model DiningTable {
 }
 
 model MenuCategory {
-  id        String   @id @default(uuid(7)) @db.Uuid
-  tenantId  String   @db.Uuid
-  parentId  String?  @db.Uuid
+  id         String    @id @default(uuid(7)) @db.Uuid
+  tenantId   String    @db.Uuid
+  parentId   String?   @db.Uuid
   // Kitchen station that prepares this category's items (null = every station).
-  stationId String?  @db.Uuid
+  stationId  String?   @db.Uuid
   // Brand-specific category (null = shared by every brand).
-  brandId   String?  @db.Uuid
-  name      String
-  sortOrder Int      @default(0)
-  isActive  Boolean  @default(true)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  brandId    String?   @db.Uuid
+  name       String
+  sortOrder  Int       @default(0)
+  isActive   Boolean   @default(true)
+  // Archived (kept for old orders and reports, hidden from lists); null = in use.
+  archivedAt DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
 
   tenant   Tenant          @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   parent   MenuCategory?   @relation("CategoryTree", fields: [tenantId, parentId], references: [tenantId, id], onDelete: Restrict)
@@ -996,16 +1001,18 @@ enum PurchaseStatus {
 }
 
 model StockItem {
-  id        String   @id @default(uuid(7)) @db.Uuid
-  tenantId  String   @db.Uuid
-  name      String
-  sku       String?
-  baseUnit  BaseUnit
+  id         String    @id @default(uuid(7)) @db.Uuid
+  tenantId   String    @db.Uuid
+  name       String
+  sku        String?
+  baseUnit   BaseUnit
   // Low-stock alert threshold per warehouse, in base units.
-  minStock  Decimal  @default(0) @db.Decimal(14, 3)
-  isActive  Boolean  @default(true)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  minStock   Decimal   @default(0) @db.Decimal(14, 3)
+  isActive   Boolean   @default(true)
+  // Archived (kept for movements and reports, hidden from lists); null = in use.
+  archivedAt DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
 
   units     StockUnit[]
   balances  StockBalance[]
