@@ -35,7 +35,10 @@ export const uz = {
     optional: 'ixtiyoriy',
     emptyTitle: 'Hozircha ma’lumot yo‘q',
     errorTitle: 'Ma’lumotni yuklab bo‘lmadi',
-    errorOffline: 'Server bilan aloqa yo‘q. Internetni tekshiring.',
+    errorOffline:
+      'Server bilan aloqa yo‘q. Sabab: kompyuter tarmoqdan uzilgan yoki server (kassa kompyuteri) o‘chiq. Yechim: Wi-Fi yoki kabelni, server kompyuteri yoqilganini tekshiring va qayta urinib ko‘ring.',
+    errorTimeout:
+      'Server javob bermadi (vaqt tugadi). Sabab: tarmoq sekin yoki server band. Yechim: biroz kuting va qayta urinib ko‘ring; takrorlansa «Aloqa diagnostikasi»ni oching.',
     saved: 'O‘zgarishlar saqlandi.',
     more: 'Yana yuklash',
     back: 'Orqaga',
@@ -605,6 +608,11 @@ export const uz = {
     customerPhone: 'Mijoz telefoni',
     deliveryAddress: 'Yetkazib berish manzili',
     orderSent: 'Buyurtma oshxonaga yuborildi.',
+    sending: 'Yuborilmoqda...',
+    emptyOrder: 'Bo‘sh buyurtmani yuborib bo‘lmaydi. Avval taom tanlang.',
+    linesLabel: 'Tanlangan taomlar ro‘yxati (aylantirish mumkin)',
+    each: 'dona narxi',
+    items: 'ta',
     increase: 'Ko‘paytirish',
     decrease: 'Kamaytirish',
     remove: 'Olib tashlash',
@@ -806,6 +814,11 @@ export const uz = {
   },
   kitchen: {
     printType: 'Chek turi (Chop etish qoidalari)',
+    cashierType: 'Kassa (oshxona chekiga chiqmaydi)',
+    productStation: 'Chop etish bo‘limi',
+    productStationHint:
+      'Bu mahsulot qaysi printerga chiqishini belgilaydi: Oshxona, Bar (qo‘shimcha printer) yoki Kassa. Tanlanmasa, kategoriyaniki ishlatiladi.',
+    fromCategory: 'Kategoriyaniki bo‘yicha',
     title: 'Oshxona ekrani',
     allStations: 'Barcha bo‘limlar',
     noTickets: 'Navbatda buyurtma yo‘q',
@@ -1054,6 +1067,71 @@ export const uz = {
   live: {
     online: 'Jonli ulanish',
     offline: 'Jonli ulanish uzildi — qayta ulanmoqda',
+  },
+  connection: {
+    states: {
+      ok: 'Serverga ulangan',
+      connecting: 'Ulanmoqda',
+      down: 'Aloqa uzilgan',
+      offline: 'Offline rejim',
+      syncing: 'Sinxronizatsiya qilinmoqda',
+      printer: 'Printer muammosi',
+    },
+    help: {
+      ok: 'Server bilan aloqa yaxshi. Buyurtmalar darhol yuboriladi.',
+      connecting:
+        'Jonli ulanish qayta tiklanmoqda. Buyurtmalar yuboriladi, ekran bir necha soniyada yangilanadi.',
+      down: 'Sabab: kompyuter tarmoqdan uzilgan yoki server kompyuteri o‘chiq. Yechim: Wi-Fi yoki kabelni, server kompyuteri yoqilganini tekshiring.',
+      offline:
+        'Buyurtmalar shu qurilmada saqlanmoqda va aloqa tiklanganda o‘zi yuboriladi. Ikki marta yuborilmaydi.',
+      syncing: 'Saqlangan ma’lumotlar serverga yuborilmoqda.',
+      printer:
+        'Ba’zi cheklar chiqmadi. «Printerlar» oynasida «Qayta urinish»ni bosing yoki printerni tekshiring.',
+    },
+    diagnostics: 'Aloqa diagnostikasi',
+    open: 'Diagnostika',
+    recheck: 'Qayta tekshirish',
+    serverUrl: 'Server manzili',
+    lanAddress: 'Lokal server (LAN) manzili',
+    port: 'Port',
+    ping: 'Ping (javob vaqti)',
+    api: 'API holati',
+    realtime: 'Jonli ulanish (real vaqt)',
+    lastOk: 'Oxirgi muvaffaqiyatli aloqa',
+    lastError: 'Oxirgi xato',
+    retries: 'Xatolar soni (shu seansda)',
+    pendingOrders: 'Yuborilmagan buyurtmalar',
+    pendingPrints: 'Navbatdagi chop etishlar',
+    printers: 'Printerlar holati',
+    sync: 'Markaz bilan sinxronlash',
+    syncPending: 'navbatda',
+    syncConflicts: 'ziddiyat',
+    syncOff: 'Ulanmagan',
+    working: 'Ishlayapti',
+    notWorking: 'Ishlamayapti',
+    checking: 'Tekshirilmoqda…',
+    none: 'Yo‘q',
+    sendNow: 'Hozir yuborish',
+    offlineOrders: 'Oflayn saqlangan buyurtmalar',
+    orderStatus: {
+      PENDING: 'Kutilmoqda',
+      SENDING: 'Yuborilmoqda',
+      SENT: 'Yuborildi',
+      FAILED: 'Yuborilmadi',
+      CANCELLED: 'Bekor qilindi',
+    },
+    reconnecting: 'Qayta ulanmoqda',
+    cancelOrder: 'Bekor qilish',
+    cancelAsk:
+      'Bu buyurtma serverga yuborilmaydi va oshxonaga chiqmaydi. Bekor qilinsinmi?',
+    retry: 'Qayta urinish',
+    clearDone: 'Yuborilganlarni tozalash',
+    savedOffline:
+      'Server bilan aloqa yo‘q: buyurtma shu qurilmada saqlandi. Aloqa tiklanganda o‘zi yuboriladi va oshxonaga chiqadi.',
+    sentLater: 'Oflayn saqlangan buyurtma yuborildi',
+    payNeedsServer:
+      'To‘lov uchun server bilan aloqa kerak. Buyurtmani «Buyurtma qo‘shish» bilan saqlab qo‘ying — aloqa tiklanganda yuboriladi, to‘lovni keyin qabul qilasiz.',
+    adminOnly: 'Batafsil texnik ma’lumot faqat administrator uchun.',
   },
   deliveryGps: {
     title: 'Masofa bo‘yicha yetkazish narxi',
@@ -2857,6 +2935,55 @@ export const uz = {
     kitchenFailed: 'Oshxona printeri: chop etib bo‘lmadi',
     samePrinter:
       'Kassa cheki va oshxona cheki bir xil printerga chiqadi. Ikki xil printer bo‘lsa, oshxona printerini tanlang.',
+    titleAll: 'Printer sozlamalari (shu kompyuter)',
+    extraSection: 'Qo‘shimcha printer (bar, ichimliklar)',
+    extraHint:
+      'Menyuda «Bar» turidagi bo‘limga biriktirilgan mahsulotlar shu printerga chiqadi, oshxona printeriga chiqmaydi. Bo‘limni Menyu → kategoriya yoki mahsulot sozlamasida tanlang.',
+    extraAuto: 'Bar mahsulotlarini qo‘shimcha printerga avtomatik chop etish',
+    extraTest: 'Qo‘shimcha printer sinov cheki',
+    status: 'Holati',
+    states: {
+      READY: 'Ulangan',
+      OFFLINE: 'Ulanmagan (offline)',
+      MISSING: 'Topilmadi',
+      UNKNOWN: 'Tekshirib bo‘lmadi',
+    },
+    stateHelp: {
+      READY: '',
+      OFFLINE:
+        'Printer javob bermayapti. Printerni yoqing, kabel yoki IP manzilini tekshiring va qayta urinib ko‘ring.',
+      MISSING:
+        'Bu printer Windows’da topilmadi. Printer ulanganini tekshiring yoki boshqa printerni tanlang.',
+      UNKNOWN:
+        'Windows printer holatini aytmadi. Sinov chekini chop etib tekshiring.',
+    },
+    connection: {
+      USB: 'USB',
+      NETWORK: 'Tarmoq (IP)',
+      SHARED: 'Ulashilgan printer',
+      SERIAL: 'COM/LPT port',
+      OTHER: 'Boshqa',
+    },
+    refresh: 'Yangilash',
+    queueTitle: 'Chop etish navbati',
+    queueEmpty: 'Navbatda hech narsa yo‘q.',
+    queueHint:
+      'Chiqmay qolgan oshxona va bar cheklari o‘zi qayta uriniladi. Kassa chekini «Qayta urinish» bilan chiqaring.',
+    retry: 'Qayta urinish',
+    retried: 'Chek qayta chop etildi.',
+    jobStatus: {
+      PENDING: 'Kutilmoqda',
+      PRINTING: 'Chop etilmoqda',
+      DONE: 'Chop etildi',
+      SKIPPED: 'Chop etiladigan narsa yo‘q',
+      FAILED: 'Chiqmadi',
+    },
+    kinds: { receipt: 'Kassa cheki', ticket: 'Buyurtma cheki' },
+    attempts: 'urinish',
+    pendingCount: 'navbatda',
+    failedCount: 'chiqmagan',
+    notSaved:
+      'Sozlama saqlanmadi. Qayta urinib ko‘ring; takrorlansa kompyuterni qayta ishga tushiring.',
   },
   kitchenTicket: {
     title: 'OSHXONA',

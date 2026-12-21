@@ -25,9 +25,48 @@ type Options = {
   body?: unknown;
   signal?: AbortSignal;
   headers?: Record<string, string>;
+  // A request that gets no answer in this time fails clearly instead of hanging.
+  timeoutMs?: number;
+};
+
+const DEFAULT_TIMEOUT_MS = 25_000;
+// The last connection problem, for the diagnostics screen and the status indicator.
+export const connectionLog = {
+  lastOkAt: null as string | null,
+  lastError: null as { at: string; path: string; message: string } | null,
+  failures: 0,
 };
 
 async function send(path: string, options: Options): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(
+    () => controller.abort(),
+    options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+  );
+  const outer = options.signal;
+  const forward = () => controller.abort();
+  if (outer) {
+    if (outer.aborted) controller.abort();
+    else outer.addEventListener('abort', forward, { once: true });
+  }
+  try {
+    return await sendWith(path, options, controller.signal);
+  } catch (error) {
+    // Our own timer, not the caller: the server did not answer in time.
+    if (controller.signal.aborted && !outer?.aborted)
+      throw new ApiError(0, 'TIMEOUT', t.common.errorTimeout);
+    throw error;
+  } finally {
+    clearTimeout(timer);
+    outer?.removeEventListener('abort', forward);
+  }
+}
+
+function sendWith(
+  path: string,
+  options: Options,
+  signal: AbortSignal,
+): Promise<Response> {
   return fetch(`/api${path}`, {
     method: options.method ?? 'GET',
     credentials: 'same-origin',
@@ -46,9 +85,14 @@ async function send(path: string, options: Options): Promise<Response> {
     ...(options.body === undefined
       ? {}
       : { body: JSON.stringify(options.body) }),
-    ...(options.signal ? { signal: options.signal } : {}),
+    signal,
   });
 }
+
+const noteFailure = (path: string, message: string) => {
+  connectionLog.failures += 1;
+  connectionLog.lastError = { at: new Date().toISOString(), path, message };
+};
 
 export async function api<T = unknown>(
   path: string,
@@ -58,9 +102,15 @@ export async function api<T = unknown>(
   try {
     response = await send(path, options);
   } catch (error) {
+    if (error instanceof ApiError) {
+      reportFailure();
+      noteFailure(path, error.message);
+      throw error;
+    }
     if (error instanceof DOMException && error.name === 'AbortError')
       throw error;
     reportFailure();
+    noteFailure(path, t.common.errorOffline);
     throw new ApiError(0, 'NETWORK', t.common.errorOffline);
   }
   // A gateway error, or an HTML page where our JSON should be (a host that is still
@@ -73,9 +123,11 @@ export async function api<T = unknown>(
     (response.ok || [502, 503, 504].includes(response.status))
   ) {
     reportFailure();
+    noteFailure(path, t.common.errorOffline);
     throw new ApiError(0, 'NETWORK', t.common.errorOffline);
   }
   reportOk();
+  connectionLog.lastOkAt = new Date().toISOString();
   if (response.status === 204) return undefined as T;
   const payload = (await response.json().catch(() => null)) as {
     code?: string;

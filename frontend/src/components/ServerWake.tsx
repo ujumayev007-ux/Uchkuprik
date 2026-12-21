@@ -27,7 +27,9 @@ export function ServerWake() {
       clearInterval(timer);
     };
   }, [down, client]);
-  if (!down) return null;
+  // The Kassa keeps working while the server is away: orders are kept on this device
+  // and sent later (the top bar shows «Aloqa uzilgan» / «Offline rejim»).
+  if (!down || window.location.pathname.startsWith('/kassa')) return null;
   return (
     <div className="wake-overlay" role="alert" aria-live="polite">
       <div>

@@ -34,6 +34,8 @@ import {
   type OrderType,
 } from '../lib/orders';
 import { useZones } from './DeliveryPage';
+import { OfflineOrders } from '../components/ConnectionStatus';
+import { isConnectionError, saveOfflineOrder } from '../lib/order-outbox';
 import { OrderDetail } from './OrdersPage';
 import { useFloor } from './FloorPage';
 import {
@@ -428,9 +430,37 @@ export function PosPage() {
     } else setPicking(product);
   };
 
+  // A second click (or Enter) while the first request runs is ignored: the state update
+  // of `busy` reaches the button only after a render, a ref is immediate.
+  const sending = useRef(false);
   const submit = async (place: boolean) => {
+    if (sending.current) return;
+    if (cart.length === 0) {
+      setError(new Error(t.pos.emptyOrder));
+      return;
+    }
+    sending.current = true;
     setBusy(true);
     setError(null);
+    const lines = cart.map((line) => ({
+      variantId: line.variant.id,
+      quantity: line.quantity,
+      modifierOptionIds: line.options.map((option) => option.id),
+      note: line.note || null,
+    }));
+    const orderBody = {
+      idempotencyKey: cartKey.current,
+      type,
+      tableId: type === 'DINE_IN' && tableId ? tableId : null,
+      customerName: customer.name.trim() || null,
+      customerPhone: customer.phone.trim() || null,
+      deliveryAddress:
+        type === 'DELIVERY' ? customer.address.trim() || null : null,
+      deliveryLandmark:
+        type === 'DELIVERY' ? customer.landmark.trim() || null : null,
+      place,
+      items: lines,
+    };
     try {
       if (targetId) {
         const updated = await post<Order>(`/orders/${targetId}/items`, {
@@ -448,24 +478,7 @@ export function PosPage() {
         navigate('/buyurtmalar');
         return;
       }
-      const order = await post<Order>('/orders', {
-        idempotencyKey: cartKey.current,
-        type,
-        tableId: type === 'DINE_IN' && tableId ? tableId : null,
-        customerName: customer.name.trim() || null,
-        customerPhone: customer.phone.trim() || null,
-        deliveryAddress:
-          type === 'DELIVERY' ? customer.address.trim() || null : null,
-        deliveryLandmark:
-          type === 'DELIVERY' ? customer.landmark.trim() || null : null,
-        place,
-        items: cart.map((line) => ({
-          variantId: line.variant.id,
-          quantity: line.quantity,
-          modifierOptionIds: line.options.map((option) => option.id),
-          note: line.note || null,
-        })),
-      });
+      const order = await post<Order>('/orders', orderBody);
       setCart([]);
       setCustomer({
         name: '',
@@ -518,6 +531,32 @@ export function PosPage() {
         );
       else setPaying(current);
     } catch (caught) {
+      // No answer from the server: a new order sent to the kitchen is kept on this
+      // device and sent by itself later (same key: never twice). Payment needs the server.
+      if (!targetId && isConnectionError(caught)) {
+        if (place) {
+          saveOfflineOrder({
+            key: cartKey.current,
+            body: orderBody,
+            summary: cart
+              .map((line) => `${line.quantity}× ${line.product.name}`)
+              .join(', ')
+              .slice(0, 160),
+            total: subtotal,
+          });
+          setCart([]);
+          setCustomer({
+            name: '',
+            phone: '',
+            address: '',
+            landmark: '',
+            point: '',
+          });
+          setExtras({ phone: '', promo: '' });
+          toast(t.connection.savedOffline);
+        } else setError(new Error(t.connection.payNeedsServer));
+        return;
+      }
       setError(caught);
       // Another device opened the table first: restore its order instead.
       if (caught instanceof ApiError && caught.code === 'TABLE_HAS_ORDER')
@@ -525,6 +564,7 @@ export function PosPage() {
           queryKey: ['orders', 'table-active'],
         });
     } finally {
+      sending.current = false;
       setBusy(false);
     }
   };
@@ -822,11 +862,25 @@ export function PosPage() {
             </div>
           </details>
         )}
-        <h2 className="cart-title">{t.pos.cart}</h2>
+        <OfflineOrders compact />
+        <h2 className="cart-title">
+          {t.pos.cart}
+          {cart.length > 0 && (
+            <span className="cart-count">
+              {' '}
+              · {cart.reduce((sum, line) => sum + line.quantity, 0)}{' '}
+              {t.pos.items}
+            </span>
+          )}
+        </h2>
         {cart.length === 0 ? (
           <p className="muted center cart-empty">{t.pos.emptyCart}</p>
         ) : (
-          <ul className="cart-lines">
+          <ul
+            className="cart-lines"
+            tabIndex={0}
+            aria-label={t.pos.linesLabel}
+          >
             {cart.map((line) => (
               <li key={line.key}>
                 <div className="cart-line-main">
@@ -835,6 +889,10 @@ export function PosPage() {
                     {line.variant.name}
                     {line.options.map((option) => ` · ${option.name}`).join('')}
                     {line.note && ` · ${line.note}`}
+                  </span>
+                  <span className="muted small cart-line-unit">
+                    {formatMoney(unitTotal(line))} × {line.quantity} (
+                    {t.pos.each})
                   </span>
                 </div>
                 <div className="stepper small">
@@ -895,7 +953,7 @@ export function PosPage() {
               busy={busy}
               onClick={() => void submit(true)}
             >
-              {t.pos.addOrder}
+              {busy ? t.pos.sending : t.pos.addOrder}
             </Button>
             <Button
               variant="primary"
@@ -909,7 +967,7 @@ export function PosPage() {
               busy={busy}
               onClick={() => void submit(false)}
             >
-              {t.pos.pay}
+              {busy ? t.pos.sending : t.pos.pay}
             </Button>
           </div>
         </div>

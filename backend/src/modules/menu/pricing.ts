@@ -43,7 +43,8 @@ export async function priceVariants(
       productName: variant.product.name,
       variantName: variant.name,
       categoryId: variant.product.categoryId,
-      stationId: variant.product.category.stationId,
+      // The product's own department, else its category's.
+      stationId: variant.product.stationId ?? variant.product.category.stationId,
       prepTimeMinutes: variant.product.prepTimeMinutes,
       price: override?.price ?? variant.price,
       cost: variant.cost,

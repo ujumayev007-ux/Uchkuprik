@@ -34,7 +34,7 @@ import {
   recalculate,
   syncKitchenStatus,
 } from '../orders/engine.js';
-import { kitchenVariantIds } from './kitchen-filter.js';
+import { kitchenVariantIds, printRouteVariantIds } from './kitchen-filter.js';
 import { completeOrder } from '../orders/complete.js';
 import { netPaid } from '../orders/engine.js';
 import { readOrderWorkflow } from '../workflow/engine.js';
@@ -44,7 +44,8 @@ const stationInput = z.object({
   sortOrder: z.number().int().min(0).max(10_000).default(0),
   isActive: z.boolean().default(true),
   // Printing rule of its tickets (Chop etish qoidalari); left out keeps the current one.
-  printType: z.enum(['KITCHEN', 'KEBAB', 'BAR']).optional(),
+  // CASHIER: items of this department are printed only on the receipt (no ticket).
+  printType: z.enum(['KITCHEN', 'KEBAB', 'BAR', 'CASHIER']).optional(),
 });
 
 const can = (
@@ -85,6 +86,12 @@ export function kitchenRouter(services: Services) {
   router.get('/kitchen/filter', requireAuth(), async (_req, res) => {
     const auth = getAuth(res);
     res.json({ variantIds: await kitchenVariantIds(db, auth.tenantId) });
+  });
+
+  // Terminal printers: which variants the bar printer takes and which no ticket shows.
+  router.get('/kitchen/print-routes', requireAuth(), async (_req, res) => {
+    const auth = getAuth(res);
+    res.json(await printRouteVariantIds(db, auth.tenantId));
   });
 
   router.get('/kitchen/stations', requireAuth(), async (_req, res) => {

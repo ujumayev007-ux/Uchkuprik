@@ -80,6 +80,8 @@ const productInput = z.object({
     .optional(),
   allergens: z.array(z.string().trim().min(1).max(40)).max(20).default([]),
   prepTimeMinutes: z.number().int().min(0).max(600).nullable().optional(),
+  // Printing department of this product (null = the category's); omitted = unchanged.
+  stationId: z.uuid().nullable().optional(),
   isActive: z.boolean().default(true),
   sortOrder: z.number().int().min(0).max(10_000).default(0),
   variants: z.array(variantInput).min(1).max(20),
@@ -323,6 +325,7 @@ export function menuRouter(services: Services) {
             imageUrl: product.imageUrl,
             allergens: product.allergens,
             prepTimeMinutes: product.prepTimeMinutes,
+            stationId: product.stationId,
             isActive: product.isActive,
             sortOrder: product.sortOrder,
             version: product.version,
@@ -443,7 +446,9 @@ export function menuRouter(services: Services) {
       where: { id: input.categoryId, tenantId: auth.tenantId },
     });
     if (!category) throw errors.validation([{ path: 'categoryId' }]);
+    await assertStation(tx, auth.tenantId, input.stationId);
     const data = {
+      ...(input.stationId !== undefined ? { stationId: input.stationId } : {}),
       categoryId: input.categoryId,
       name: input.name,
       description: input.description ?? null,
@@ -467,6 +472,8 @@ export function menuRouter(services: Services) {
         name: current.name,
         categoryId: current.categoryId,
         isActive: current.isActive,
+        imageUrl: current.imageUrl,
+        stationId: current.stationId,
         variants: current.variants.map((variant) => ({
           id: variant.id,
           name: variant.name,
@@ -517,6 +524,10 @@ export function menuRouter(services: Services) {
             name: input.name,
             categoryId: input.categoryId,
             isActive: input.isActive,
+            imageUrl: input.imageUrl ?? null,
+            ...(input.stationId !== undefined
+              ? { stationId: input.stationId }
+              : {}),
             variants: input.variants.map((variant) => ({
               id: variant.id ?? null,
               name: variant.name,

@@ -25,6 +25,12 @@ if (kind === 'cashier' || kind === 'universal')
     kitchenTest: () => ipcRenderer.invoke('printer:kitchen-test'),
     kitchenOrder: (orderId) =>
       ipcRenderer.invoke('printer:kitchen-order', orderId),
+    extraGet: () => ipcRenderer.invoke('printer:extra-get'),
+    extraSet: (value) => ipcRenderer.invoke('printer:extra-set', value),
+    extraTest: () => ipcRenderer.invoke('printer:extra-test'),
+    queue: () => ipcRenderer.invoke('printer:queue'),
+    retry: (jobId) => ipcRenderer.invoke('printer:retry', jobId),
+    status: () => ipcRenderer.invoke('printer:status'),
   });
 contextBridge.exposeInMainWorld('adminConn', {
   state: () => ipcRenderer.invoke('admin:state'),

@@ -34,6 +34,8 @@ import { isVendorComputer } from '../pages/VendorPage';
 import { PendingOrders } from './PendingOrders';
 import { StaffAnnouncer, VoiceButton } from './StaffAnnouncer';
 import { KitchenAutoPrint } from './TerminalPrinter';
+import { ConnectionStatus } from './ConnectionStatus';
+import { OfflineOrderSender } from './OfflineOrderSender';
 import { StockAlerts } from './StockAlerts';
 import { useBranding } from '../lib/branding';
 import { BrandingHost } from './BrandingHost';
@@ -738,15 +740,11 @@ export function AppShell() {
               <VoiceButton />
               <StaffAnnouncer />
               <KitchenAutoPrint />
+              <OfflineOrderSender />
             </>
           )}
           {me.tenantKind === 'BUSINESS' && (
-            <span
-              className={`live-dot ${online ? 'on' : 'off'}`}
-              role="status"
-              title={online ? t.live.online : t.live.offline}
-              aria-label={online ? t.live.online : t.live.offline}
-            />
+            <ConnectionStatus me={me} online={online} />
           )}
           {desktop && (
             <button

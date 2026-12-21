@@ -60,7 +60,7 @@ export type Station = {
   isActive: boolean;
   template?: import('./StationTemplateDialog').TicketTemplate;
   // Printing rule of its tickets (Chop etish qoidalari).
-  printType?: 'KITCHEN' | 'KEBAB' | 'BAR';
+  printType?: 'KITCHEN' | 'KEBAB' | 'BAR' | 'CASHIER';
 };
 
 export function useStations(enabled = true) {

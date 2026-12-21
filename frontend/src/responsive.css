@@ -320,7 +320,7 @@ canvas {
     z-index: 2;
   }
   .shell.pos-mode .cart-lines {
-    min-height: 60px;
+    min-height: 140px;
   }
 }
 @media (max-width: 820px) {

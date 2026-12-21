@@ -34,6 +34,10 @@ export function attachRealtime(
       callback(null, !origin || origin === appOrigin || sameHost);
     },
     maxHttpBufferSize: 10_000,
+    // A terminal whose Wi-Fi dropped silently is noticed in ~18 s (default ~45 s), so
+    // it reconnects and reloads its orders quickly instead of missing kitchen tickets.
+    pingInterval: 10_000,
+    pingTimeout: 8_000,
   });
 
   io.use(async (socket, next) => {

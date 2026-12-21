@@ -48,6 +48,8 @@ export type Product = {
   imageUrl: string | null;
   allergens: string[];
   prepTimeMinutes: number | null;
+  // Printing department of this product (null = its category's).
+  stationId?: string | null;
   isActive: boolean;
   sortOrder: number;
   version: number;
@@ -243,6 +245,7 @@ function ProductForm({
     imageUrl: product?.imageUrl ?? '',
     allergens: product?.allergens.join(', ') ?? '',
     prepTimeMinutes: product?.prepTimeMinutes?.toString() ?? '',
+    stationId: product?.stationId ?? '',
     isActive: product?.isActive ?? true,
     sortOrder: product?.sortOrder ?? 0,
     modifierGroupIds: product?.modifierGroupIds ?? [],
@@ -258,6 +261,7 @@ function ProductForm({
   );
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
+  const productStations = useStations();
   const updateVariant = (index: number, change: Partial<VariantDraft>) =>
     setVariants((list) =>
       list.map((item, i) => (i === index ? { ...item, ...change } : item)),
@@ -285,6 +289,7 @@ function ProductForm({
           prepTimeMinutes: form.prepTimeMinutes
             ? Number(form.prepTimeMinutes)
             : null,
+          stationId: form.stationId || null,
           isActive: form.isActive,
           sortOrder: form.sortOrder,
           modifierGroupIds: form.modifierGroupIds,
@@ -353,6 +358,22 @@ function ProductForm({
             setForm({ ...form, prepTimeMinutes: e.target.value })
           }
         />
+        <SelectField
+          label={t.kitchen.productStation}
+          hint={t.kitchen.productStationHint}
+          value={form.stationId}
+          onChange={(e) => setForm({ ...form, stationId: e.target.value })}
+        >
+          <option value="">{t.kitchen.fromCategory}</option>
+          {(productStations.data ?? []).map((station) => (
+            <option key={station.id} value={station.id}>
+              {station.name} ·{' '}
+              {station.printType === 'CASHIER'
+                ? t.kitchen.cashierType
+                : t.printRules.types[station.printType ?? 'KITCHEN']}
+            </option>
+          ))}
+        </SelectField>
         <TextField
           label={`${t.menu.allergens} (${t.common.optional})`}
           hint={t.menu.allergensHint}
@@ -846,6 +867,7 @@ function StationsTab() {
                     {t.printRules.types[type]}
                   </option>
                 ))}
+                <option value="CASHIER">{t.kitchen.cashierType}</option>
               </select>
             </span>
           ))}

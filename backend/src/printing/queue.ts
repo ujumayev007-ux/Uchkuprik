@@ -214,15 +214,26 @@ export async function enqueueKitchenTickets(
       },
       include: { station: true },
     });
+    // Departments of type CASHIER: their items appear only on the receipt, never on a
+    // kitchen ticket of a printer that serves every department.
+    const cashierStations = new Set(
+      (
+        await tx.kitchenStation.findMany({
+          where: { tenantId: order.tenantId, printType: 'CASHIER' },
+          select: { id: true },
+        })
+      ).map((station) => station.id),
+    );
     const forPrinter = (
       printer: (typeof printers)[number],
       items: typeof order.items,
     ) =>
-      items.filter(
-        (item) =>
-          !printer.stationId ||
-          !item.stationId ||
-          item.stationId === printer.stationId,
+      items.filter((item) =>
+        item.stationId && cashierStations.has(item.stationId)
+          ? item.stationId === printer.stationId
+          : !printer.stationId ||
+            !item.stationId ||
+            item.stationId === printer.stationId,
       );
     const now = services.now?.() ?? new Date();
     // Items a printer took care of (printed, or its rule switched printing off).

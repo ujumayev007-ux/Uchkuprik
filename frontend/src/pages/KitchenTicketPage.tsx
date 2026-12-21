@@ -210,11 +210,23 @@ export function KitchenTicketPage() {
     queryFn: () => api<{ variantIds: string[] | null }>('/kitchen/filter'),
     retry: 1,
   });
+  // Departments of the terminal printers: bar items (additional printer) and items that
+  // are printed on no ticket (department «Kassa»).
+  const routes = useQuery({
+    queryKey: ['kitchen-print-routes'],
+    queryFn: () =>
+      api<{ extra: string[]; none: string[] }>('/kitchen/print-routes'),
+    retry: 1,
+  });
+  // ?dept=extra: the additional printer; kitchen-split: the kitchen printer while the
+  // additional printer takes the bar items; kitchen (or none): every kitchen item.
+  const dept = params.get('dept') ?? 'kitchen';
   // Opened by a person from the order (?all=1): print dialog once it is drawn.
   const byHand = params.get('all') === '1' && params.get('silent') !== '1';
   const drawn =
     order.isSuccess &&
     filter.isSuccess &&
+    !routes.isPending &&
     !rules.isPending &&
     !template.isPending;
   useEffect(() => {
@@ -225,6 +237,7 @@ export function KitchenTicketPage() {
   if (
     order.isPending ||
     filter.isPending ||
+    routes.isPending ||
     rules.isPending ||
     template.isPending
   )
@@ -234,10 +247,17 @@ export function KitchenTicketPage() {
   const kitchenIds = filter.data.variantIds
     ? new Set(filter.data.variantIds)
     : null;
+  // Older servers have no routes: everything stays as before.
+  const extraIds = new Set(routes.data?.extra ?? []);
+  const noneIds = new Set(routes.data?.none ?? []);
   const o = {
     ...order.data,
-    items: order.data.items.filter(
-      (item) => !kitchenIds || kitchenIds.has(item.variantId),
+    items: order.data.items.filter((item) =>
+      dept === 'extra'
+        ? extraIds.has(item.variantId)
+        : !noneIds.has(item.variantId) &&
+          !(dept === 'kitchen-split' && extraIds.has(item.variantId)) &&
+          (!kitchenIds || kitchenIds.has(item.variantId)),
     ),
   };
   const list = (key: string) =>

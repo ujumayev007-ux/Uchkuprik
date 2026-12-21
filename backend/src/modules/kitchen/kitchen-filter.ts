@@ -36,3 +36,53 @@ export async function kitchenVariantIds(
   });
   return variants.map((v) => v.id);
 }
+
+/**
+ * Where each sold item is printed on a terminal's own printers: variants of a BAR
+ * department go to the additional (bar) printer, variants of a CASHIER department are
+ * printed on no kitchen ticket at all (only on the receipt). A product's own department
+ * wins over its category's; a category without one inherits its parent's.
+ */
+export async function printRouteVariantIds(
+  db: Db | Tx,
+  tenantId: string,
+): Promise<{ extra: string[]; none: string[] }> {
+  const [stations, categories, variants] = await Promise.all([
+    db.kitchenStation.findMany({
+      where: { tenantId },
+      select: { id: true, printType: true },
+    }),
+    db.menuCategory.findMany({
+      where: { tenantId },
+      select: { id: true, parentId: true, stationId: true },
+    }),
+    db.productVariant.findMany({
+      where: { tenantId },
+      select: {
+        id: true,
+        product: { select: { stationId: true, categoryId: true } },
+      },
+    }),
+  ]);
+  const typeOf = new Map(stations.map((s) => [s.id, s.printType]));
+  const byId = new Map(categories.map((c) => [c.id, c]));
+  const categoryStation = (id: string) => {
+    const seen = new Set<string>();
+    for (let c = byId.get(id); c && !seen.has(c.id); ) {
+      seen.add(c.id);
+      if (c.stationId) return c.stationId;
+      c = c.parentId ? byId.get(c.parentId) : undefined;
+    }
+    return null;
+  };
+  const extra: string[] = [];
+  const none: string[] = [];
+  for (const variant of variants) {
+    const station =
+      variant.product.stationId ?? categoryStation(variant.product.categoryId);
+    const type = station ? typeOf.get(station) : undefined;
+    if (type === 'BAR') extra.push(variant.id);
+    else if (type === 'CASHIER') none.push(variant.id);
+  }
+  return { extra, none };
+}
