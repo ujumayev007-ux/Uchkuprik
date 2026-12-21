@@ -157,6 +157,9 @@ export async function loadBackup(
     // Constraints are checked at commit; order is already parents-first.
     let table: string | null = null;
     let count = 0;
+    // Columns of the table in this database: a backup made before a newer column was
+    // added leaves it out, so the column's default (e.g. a new uid) applies instead of NULL.
+    let columns = new Set<string>();
     const lines = createInterface({
       input: createReadStream(file).pipe(createGunzip()),
       crlfDelay: Infinity,
@@ -178,11 +181,27 @@ export async function loadBackup(
         count = 0;
         // Migrations seed a few rows (plans): the backup is the source of truth.
         await client.query(`DELETE FROM ${quote(table)}`);
+        columns = new Set(
+          (
+            await client.query<{ name: string }>(
+              `SELECT a.attname AS name FROM pg_attribute a
+                WHERE a.attrelid = $1::regclass AND a.attnum > 0
+                  AND NOT a.attisdropped AND a.attgenerated = ''`,
+              [quote(table)],
+            )
+          ).rows.map((row) => row.name),
+        );
         continue;
       }
       if (item.r && table) {
+        const present = Object.keys(item.r as object).filter((column) =>
+          columns.has(column),
+        );
+        const list = present.map(quote).join(', ');
         await client.query(
-          `INSERT INTO ${quote(table)} SELECT * FROM json_populate_record(NULL::${quote(table)}, $1::json)`,
+          present.length
+            ? `INSERT INTO ${quote(table)} (${list}) SELECT ${present.map((c) => 'r.' + quote(c)).join(', ')} FROM json_populate_record(NULL::${quote(table)}, $1::json) r`
+            : `INSERT INTO ${quote(table)} DEFAULT VALUES`,
           [JSON.stringify(item.r)],
         );
         count++;
