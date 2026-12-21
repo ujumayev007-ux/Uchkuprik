@@ -16,6 +16,12 @@ import {
   parse,
 } from '../../http/errors.js';
 import { planFeatures } from '../billing/entitlements.js';
+import {
+  adjustBalance,
+  billingView,
+  settleCustomer,
+  topUp,
+} from './balance.js';
 import { catalogByKey } from './catalog.js';
 import { compareVersions, timing } from './grant.js';
 import { loadPolicy } from './issue.js';
@@ -109,6 +115,14 @@ type Command =
       type: 'device_approval';
       localId: string;
       approve: boolean;
+      issuedAt: string;
+    }
+  // Switch a terminal on again (e.g. after the 7-day inactivity block) or off.
+  | {
+      id: string;
+      type: 'device_switch';
+      localId: string;
+      enable: boolean;
       issuedAt: string;
     }
   // The install makes a new device key and registers it (PENDING until approved).
@@ -207,10 +221,14 @@ export function deviceView(
       lastSeenAt: Date | null;
       lastIp: string | null;
       currentUser: string | null;
+      blockedReason?: string | null;
+      activeMinutes?: number;
     }[];
   },
   at: Date,
 ) {
+  const idleDays = (last: Date | null) =>
+    last ? Math.floor((at.getTime() - last.getTime()) / DAY) : null;
   return {
     id: activation.id,
     customerId: activation.customerId,
@@ -235,6 +253,9 @@ export function deviceView(
     status: activation.status,
     presence: presenceOf(activation, at),
     activatedAt: activation.activatedAt,
+    // Hours online (heartbeats) and whole days since the last contact.
+    activeHours: Math.round((activation.activeMinutes / 60) * 10) / 10,
+    idleDays: idleDays(activation.lastHeartbeatAt),
     lastHeartbeatAt: activation.lastHeartbeatAt,
     // Network address as seen by the server; never a physical location.
     lastIp: activation.lastIp,
@@ -243,10 +264,14 @@ export function deviceView(
     blockedReason: activation.blockedReason,
     terminals: (activation.terminals ?? []).map((terminal) => ({
       ...terminal,
+      activeHours:
+        Math.round(((terminal.activeMinutes ?? 0) / 60) * 10) / 10,
+      idleDays: idleDays(terminal.lastSeenAt),
+      blockedReason: terminal.blockedReason ?? null,
       presence:
         terminal.status === 'PENDING'
           ? 'PENDING'
-          : terminal.status !== 'ACTIVE'
+          : terminal.status !== 'ACTIVE' || terminal.blockedReason
             ? 'BLOCKED'
             : terminal.lastSeenAt &&
                 at.getTime() - terminal.lastSeenAt.getTime() <=
@@ -269,8 +294,14 @@ export function manageRouter(services: Services) {
   router.get('/control/overview', ...authed, async (_req, res) => {
     const at = now();
     const soon = new Date(at.getTime() + 7 * DAY);
-    const [customers, licenses, expiring, activations, conflicts] =
-      await Promise.all([
+    const [
+      customers,
+      licenses,
+      expiring,
+      activations,
+      conflicts,
+      billing,
+    ] = await Promise.all([
         db.controlCustomer.count({ where: { status: 'ACTIVE' } }),
         db.controlLicense.count({
           where: { status: 'ACTIVE', expiresAt: { gt: at } },
@@ -282,6 +313,11 @@ export function manageRouter(services: Services) {
           select: { status: true, lastHeartbeatAt: true },
         }),
         db.controlSyncOp.count({ where: { status: 'CONFLICT' } }),
+        db.controlCustomer.groupBy({
+          by: ['billingState'],
+          _count: true,
+          _sum: { balance: true },
+        }),
       ]);
     const presence = { ONLINE: 0, OFFLINE: 0, BLOCKED: 0, NEVER: 0 };
     for (const activation of activations)
@@ -292,6 +328,16 @@ export function manageRouter(services: Services) {
       expiringSoon: expiring,
       devices: presence,
       syncConflicts: conflicts,
+      billing: {
+        low: billing.find((row) => row.billingState === 'LOW')?._count ?? 0,
+        grace: billing.find((row) => row.billingState === 'GRACE')?._count ?? 0,
+        blocked:
+          billing.find((row) => row.billingState === 'BLOCKED')?._count ?? 0,
+        totalBalance: billing.reduce(
+          (sum, row) => sum + (row._sum.balance ?? 0),
+          0,
+        ),
+      },
     });
   });
 
@@ -330,6 +376,7 @@ export function manageRouter(services: Services) {
           license: license ? licenseView(license, at) : null,
           devices: presence,
           branchCount: customer.branches.length,
+          billing: billingView(customer, at),
           createdAt: customer.createdAt,
         };
       }),
@@ -377,6 +424,7 @@ export function manageRouter(services: Services) {
         },
         branches: { orderBy: { name: 'asc' } },
         payments: { orderBy: { paidAt: 'desc' }, take: 50 },
+        balanceEntries: { orderBy: { createdAt: 'desc' }, take: 100 },
       },
     });
     if (!customer) throw errors.notFound();
@@ -404,6 +452,8 @@ export function manageRouter(services: Services) {
         lastReportedAt: branch.lastReportedAt,
       })),
       payments: customer.payments,
+      billing: billingView(customer, at),
+      ledger: customer.balanceEntries,
       policy,
     });
   });
@@ -686,6 +736,192 @@ export function manageRouter(services: Services) {
       });
     });
     res.json({ ok: true });
+  });
+
+  // ---- balance and tariff ---------------------------------------------------
+
+  router.put(
+    '/control/customers/:id/billing',
+    ...sensitive,
+    async (req, res) => {
+      const owner = getOwner(res);
+      const customerId = idParam(req.params.id);
+      const input = parse(
+        z.object({
+          // Monthly price in so‘m; null switches automatic billing off.
+          tariffMonthly: z.number().int().min(1000).max(100_000_000).nullable(),
+          graceDays: z.number().int().min(0).max(60).default(3),
+          // First (next) charge date, YYYY-MM-DD; default: the licence end or today.
+          nextChargeDate: z.iso.date().optional(),
+        }),
+        req.body,
+      );
+      const at = now();
+      const result = await db.$transaction(async (tx) => {
+        const customer = await tx.controlCustomer.findUnique({
+          where: { id: customerId },
+          include: {
+            licenses: {
+              where: { status: 'ACTIVE' },
+              orderBy: { expiresAt: 'desc' },
+              take: 1,
+            },
+          },
+        });
+        if (!customer) throw errors.notFound();
+        const licenseEnd = customer.licenses[0]?.expiresAt;
+        const nextChargeAt =
+          input.tariffMonthly === null
+            ? null
+            : input.nextChargeDate
+              ? new Date(`${input.nextChargeDate}T00:00:00.000+05:00`)
+              : (customer.nextChargeAt ??
+                (licenseEnd && licenseEnd > at
+                  ? new Date(
+                      `${new Date(licenseEnd.getTime() + 5 * 3_600_000).toISOString().slice(0, 10)}T00:00:00.000+05:00`,
+                    )
+                  : at));
+        await tx.controlCustomer.update({
+          where: { id: customerId },
+          data: {
+            tariffMonthly: input.tariffMonthly,
+            graceDays: input.graceDays,
+            nextChargeAt,
+            billingWarning: null,
+          },
+        });
+        const settled = await settleCustomer(tx, customerId, at);
+        await controlAudit(tx, req, {
+          ownerId: owner.ownerId,
+          customerId,
+          action: 'billing.settings',
+          entityType: 'customer',
+          entityId: customerId,
+          data: {
+            before: {
+              tariffMonthly: customer.tariffMonthly,
+              graceDays: customer.graceDays,
+              nextChargeAt: customer.nextChargeAt?.toISOString() ?? null,
+            },
+            after: {
+              tariffMonthly: input.tariffMonthly,
+              graceDays: input.graceDays,
+              nextChargeAt: nextChargeAt?.toISOString() ?? null,
+            },
+            charged: settled.charged,
+          },
+        });
+        return settled;
+      });
+      clearPolicyCache();
+      res.json(result);
+    },
+  );
+
+  router.post(
+    '/control/customers/:id/topups',
+    ...sensitive,
+    async (req, res) => {
+      const owner = getOwner(res);
+      const customerId = idParam(req.params.id);
+      const input = parse(
+        z.object({
+          // 150 000 / 200 000 / 300 000 or any other amount.
+          amount: z.number().int().min(1000).max(1_000_000_000),
+          method: z
+            .enum(['CASH', 'TRANSFER', 'CARD', 'CLICK', 'PAYME', 'OTHER'])
+            .default('CASH'),
+          reference: z.string().trim().max(100).nullable().default(null),
+          note: z.string().trim().max(500).nullable().default(null),
+          // The same request sent twice (lost answer) adds the money once.
+          requestId: z.uuid().optional(),
+        }),
+        req.body,
+      );
+      const at = now();
+      const result = await db.$transaction(async (tx) => {
+        const exists = await tx.controlCustomer.count({
+          where: { id: customerId },
+        });
+        if (!exists) throw errors.notFound();
+        const done = await topUp(
+          tx,
+          { customerId, ...input, ownerId: owner.ownerId },
+          at,
+        );
+        if (!done.repeated)
+          await controlAudit(tx, req, {
+            ownerId: owner.ownerId,
+            customerId,
+            action: 'billing.topup',
+            entityType: 'balance',
+            entityId: done.txId,
+            data: {
+              amount: input.amount,
+              method: input.method,
+              balance: done.balance,
+              charged: done.charged,
+            },
+          });
+        return done;
+      });
+      clearPolicyCache();
+      res.status(201).json(result);
+    },
+  );
+
+  router.post(
+    '/control/customers/:id/balance-adjust',
+    ...sensitive,
+    async (req, res) => {
+      const owner = getOwner(res);
+      const customerId = idParam(req.params.id);
+      const input = parse(
+        z.object({
+          amount: z
+            .number()
+            .int()
+            .min(-1_000_000_000)
+            .max(1_000_000_000)
+            .refine((value) => value !== 0),
+          note: z.string().trim().min(3).max(500),
+        }),
+        req.body,
+      );
+      const at = now();
+      const result = await db.$transaction(async (tx) => {
+        const exists = await tx.controlCustomer.count({
+          where: { id: customerId },
+        });
+        if (!exists) throw errors.notFound();
+        const done = await adjustBalance(
+          tx,
+          { customerId, ...input, ownerId: owner.ownerId },
+          at,
+        );
+        await controlAudit(tx, req, {
+          ownerId: owner.ownerId,
+          customerId,
+          action: 'billing.adjust',
+          entityType: 'balance',
+          entityId: done.txId,
+          data: { amount: input.amount, note: input.note, balance: done.balance },
+        });
+        return done;
+      });
+      clearPolicyCache();
+      res.json(result);
+    },
+  );
+
+  router.get('/control/customers/:id/ledger', ...authed, async (req, res) => {
+    const customerId = idParam(req.params.id);
+    const entries = await db.controlBalanceEntry.findMany({
+      where: { customerId },
+      orderBy: { createdAt: 'desc' },
+      take: 500,
+    });
+    res.json({ entries });
   });
 
   // ---- payments --------------------------------------------------------------
@@ -1148,6 +1384,56 @@ export function manageRouter(services: Services) {
             entityType: 'terminal',
             entityId: terminal.id,
             data: { name: terminal.name, panel: terminal.panel, localId },
+          });
+        });
+        res.json({ ok: true });
+      },
+    );
+
+  // The Owner switches an approved terminal off or on again (a terminal the restaurant
+  // server blocked after 7 unused days included). Delivered as a signed command.
+  for (const [path, enable] of [
+    ['enable', true],
+    ['disable', false],
+  ] as const)
+    router.post(
+      `/control/devices/:id/terminals/:localId/${path}`,
+      ...sensitive,
+      async (req, res) => {
+        const owner = getOwner(res);
+        const id = idParam(req.params.id);
+        const localId = String(req.params.localId ?? '').slice(0, 64);
+        const at = now();
+        await db.$transaction(async (tx) => {
+          const terminal = await tx.controlTerminal.findUnique({
+            where: { activationId_localId: { activationId: id, localId } },
+            include: { activation: true },
+          });
+          if (!terminal) throw errors.notFound();
+          if (terminal.status !== 'ACTIVE') throw errors.conflict();
+          if (!terminal.activation.capabilities.includes('terminal_switch'))
+            throw new AppError(409, 'AGENT_OUTDATED', 'agentOutdated');
+          await tx.controlTerminal.update({
+            where: { id: terminal.id },
+            data: { blockedReason: enable ? null : 'owner' },
+          });
+          await queueCommand(
+            tx,
+            id,
+            { type: 'device_switch', localId, enable },
+            at,
+          );
+          await controlAudit(tx, req, {
+            ownerId: owner.ownerId,
+            customerId: terminal.activation.customerId,
+            action: enable ? 'terminal.enable' : 'terminal.disable',
+            entityType: 'terminal',
+            entityId: terminal.id,
+            data: {
+              name: terminal.name,
+              localId,
+              before: { blockedReason: terminal.blockedReason },
+            },
           });
         });
         res.json({ ok: true });

@@ -20,6 +20,8 @@ import { autoPrintOrder } from './printing/auto.js';
 import { sendTelegramReceipt } from './modules/telegram/receipt.js';
 import { offsiteBackups, startOffsiteWorker } from './lib/backup-offsite.js';
 import { startBillingWorker } from './modules/billing/lifecycle.js';
+import { startBalanceWorker } from './modules/control/balance.js';
+import { startDeviceInactivityWorker } from './modules/devices/inactivity.js';
 import { setEntitlementsOverride } from './modules/billing/entitlements.js';
 import {
   licenseEntitlements,
@@ -187,6 +189,12 @@ async function main(): Promise<void> {
     ? () => undefined
     : startBillingWorker(services);
   const stopMaintenance = startMaintenanceWorker(services);
+  // Owner panel: monthly tariffs taken from customer balances (central server only).
+  const stopBalances = config.CONTROL_PLANE
+    ? startBalanceWorker(services)
+    : () => undefined;
+  // Terminals unused for 7 working days are switched off (every server).
+  const stopInactivity = startDeviceInactivityWorker(services);
   const stopNotifications = startNotificationWorker(services);
   const stopWebhooks = startWebhookWorker(services);
   // Without a public HTTPS address (desktop) the bot is polled instead of webhooks.
@@ -238,6 +246,8 @@ async function main(): Promise<void> {
     stopOffsite();
     stopBilling();
     stopMaintenance();
+    stopBalances();
+    stopInactivity();
     stopNotifications();
     stopWebhooks();
     stopTelegram();

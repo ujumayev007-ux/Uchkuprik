@@ -261,6 +261,12 @@ export const uz = {
     disable: 'Vaqtincha o‘chirish',
     enable: 'Yoqish',
     disabled: 'O‘chirilgan',
+    disabledReasons: {
+      inactive_7_days:
+        '7 ish kuni ishlatilmagani uchun server avtomatik o‘chirdi. Kerak bo‘lsa «Yoqish» tugmasini bosing.',
+      owner: 'Dastur egasi (Owner) o‘chirgan',
+    },
+    activeHours: 'Faol vaqt: {n} soat',
     disableConfirm:
       'Terminal vaqtincha o‘chiriladi: unda hech kim PIN bilan kira olmaydi (smenalar yopilmaydi). Davom etasizmi?',
     enabledDone: 'Terminal yoqildi',
@@ -396,6 +402,9 @@ export const uz = {
       'device.rename': 'Qurilma nomi o‘zgartirildi',
       'device.update': 'Qurilma tahrirlandi',
       'device.reset_id': 'Qurilma identifikatori tiklandi',
+      'device.auto_block': 'Qurilma 7 kun ishlatilmagani uchun o‘chirildi',
+      'device.owner_enable': 'Owner qurilmani yoqdi',
+      'device.owner_disable': 'Owner qurilmani o‘chirdi',
       'owner.login': 'Owner tizimga kirdi',
       'owner.device.approve': 'Owner qurilmani tasdiqladi',
       'owner.device.revoke': 'Owner qurilmani bekor qildi',

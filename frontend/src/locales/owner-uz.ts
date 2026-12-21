@@ -188,6 +188,42 @@ export const owner = {
     none: 'To‘lovlar yo‘q',
     saved: 'To‘lov qayd etildi',
   },
+  balance: {
+    title: 'Balans va tarif',
+    balance: 'Balans',
+    tariff: 'Oylik tarif (so‘m)',
+    tariffNone: 'Tarif belgilanmagan (avtomatik yechish o‘chiq)',
+    grace: 'Imtiyozli kunlar',
+    nextCharge: 'Keyingi yechish sanasi',
+    daysToCharge: '{n} kun qoldi',
+    covered: 'Balans {n} oyga yetadi',
+    saveTariff: 'Tarifni saqlash',
+    tariffSaved: 'Tarif saqlandi',
+    tariffHint:
+      'Har oy shu sanada tarif balansdan avtomatik yechiladi va litsenziya bir oyga uzayadi. Balans yetmasa 7 va 3 kun oldin ogohlantiriladi; sanadan keyin imtiyozli kunlar o‘tgach restoran bloklanadi. Balans to‘ldirilishi bilan avtomatik tiklanadi.',
+    topUp: 'Balansni to‘ldirish',
+    other: 'Boshqa summa',
+    topUpConfirm: '{name} balansiga {amount} qo‘shilsinmi?',
+    toppedUp: 'Balans to‘ldirildi. Tranzaksiya: {tx}',
+    adjust: 'Tuzatish (+/−)',
+    adjustReason: 'Sabab (majburiy)',
+    adjusted: 'Balans tuzatildi',
+    ledger: 'Balans tarixi',
+    ledgerNone: 'Hali amal yo‘q',
+    kinds: {
+      TOPUP: 'To‘ldirildi',
+      CHARGE: 'Oylik tarif yechildi',
+      ADJUST: 'Tuzatish',
+    },
+    after: 'qoldiq',
+    states: {
+      OFF: 'Tarif yo‘q',
+      OK: 'To‘langan',
+      LOW: 'Balans yetmaydi',
+      GRACE: 'Imtiyozli muddat',
+      BLOCKED: 'To‘lanmagan — bloklangan',
+    },
+  },
   remote: {
     title: 'Restoran boshqaruvi',
     subtitle:
@@ -532,6 +568,19 @@ export const owner = {
     terminalApproved:
       'Tasdiqlandi. Restoran kompyuteri keyingi aloqada (1–2 daqiqa) qurilmani yoqadi.',
     terminalRejected: 'Rad etildi.',
+    activeHours: 'Faol vaqt: {n} soat',
+    idleDays: '{n} kundan beri aloqa yo‘q',
+    terminalBlockedReason: {
+      inactive_7_days: '7 ish kuni ishlatilmagani uchun server o‘chirdi',
+      owner: 'Owner o‘chirgan',
+      admin: 'Restoran admini o‘chirgan',
+    },
+    terminalEnable: 'Yoqish',
+    terminalDisable: 'O‘chirish',
+    terminalDisableConfirm:
+      'Bu qurilma o‘chirilsinmi? Undagi xodimlar tizimdan chiqariladi, PIN bilan kira olmaydi.',
+    terminalSwitchQueued:
+      'Buyruq yuborildi: restoran serveri keyingi aloqada (taxminan 1 daqiqa) bajaradi.',
     terminalRejectConfirm: 'Bu qurilma rad etilsinmi? U ishlay olmaydi.',
     terminalsPending: '{n} ta yangi qurilma tasdiq kutmoqda',
     queue: 'Navbatda',

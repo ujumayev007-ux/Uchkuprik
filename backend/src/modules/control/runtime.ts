@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { applyOwnerDecision } from '../devices/approval.js';
+import { applyOwnerDecision, applyOwnerSwitch } from '../devices/approval.js';
 import os from 'node:os';
 import type { Services } from '../../context.js';
 import type { ControlLink, Prisma } from '../../generated/prisma/client.js';
@@ -64,6 +64,8 @@ type BeatResponse = {
     username?: string;
     // device_approval: the terminal (local device id) and the Owner's decision.
     localId?: string;
+    // device_switch: switch the terminal on (true) or off (false).
+    enable?: boolean;
     approve?: boolean;
     // rename_host: the Owner's request and the asked Windows name.
     requestId?: string;
@@ -529,6 +531,8 @@ export function createControlRuntime(
       // What this agent can do for the Owner.
       capabilities: [
         'rekey',
+        // The Owner may switch terminals on/off (7-day inactivity block).
+        'terminal_switch',
         'workflow',
         'remote_ops',
         // Workflow parts this server runs: nasiya / hotel room bills, scheduled orders.
@@ -570,6 +574,12 @@ export function createControlRuntime(
         lastSeenAt: device.lastSeenAt?.toISOString() ?? null,
         lastIp: device.lastIp,
         currentUser: null,
+        // Switched off on this server: "inactive_7_days", "owner" or "admin".
+        blockedReason:
+          device.status === 'ACTIVE' && device.disabledAt
+            ? (device.disabledReason ?? 'admin')
+            : null,
+        activeMinutes: device.activeMinutes,
       })),
       stats: {
         queued: summary.pending,
@@ -1073,6 +1083,10 @@ export function createControlRuntime(
           await requestHostRename(command).catch(() => undefined);
         if (command.type === 'device_approval')
           await applyOwnerDecision(db, command, sysNow()).catch(
+            () => undefined,
+          );
+        if (command.type === 'device_switch')
+          await applyOwnerSwitch(db, command, sysNow()).catch(
             () => undefined,
           );
         ackIds.push(command.id);

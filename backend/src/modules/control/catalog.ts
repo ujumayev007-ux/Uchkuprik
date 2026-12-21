@@ -250,6 +250,7 @@ export const featureCatalog: FeatureDef[] = [
     menuPath: '/oshxona',
     routes: [
       'GET /kitchen/tickets',
+      'GET /kitchen/print-routes',
       'POST /kitchen/items/:id/status',
       'POST /kitchen/items/:id/cancel-request',
       'POST /kitchen/orders/:id/bump',
@@ -474,6 +475,8 @@ export const featureCatalog: FeatureDef[] = [
       'POST /inventory/items',
       'PATCH /inventory/items/:id',
       'POST /inventory/items/:id/receipt',
+      'POST /inventory/items/:id/status',
+      'DELETE /inventory/items/:id',
       'POST /inventory/requests',
       'POST /inventory/requests/:id/decide',
       'POST /inventory/requests/from-alerts',
@@ -820,6 +823,9 @@ export const featureCatalog: FeatureDef[] = [
     routes: [
       'POST /rooms',
       'PATCH /rooms/:id',
+      'DELETE /rooms/:id',
+      'POST /tables/:id/close',
+      'POST /tables/:id/open',
       'POST /tables',
       'PATCH /tables/:id',
       'POST /tables/:id/rotate-qr',
@@ -882,7 +888,7 @@ export const featureCatalog: FeatureDef[] = [
     label: 'Audit jurnali',
     permission: 'audit.view',
     menuPath: '/audit',
-    routes: ['GET /audit-logs'],
+    routes: ['GET /audit-logs', 'GET /audit-logs/export'],
   }),
   f({
     key: 'notifications.manage',

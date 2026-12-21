@@ -864,3 +864,10 @@ tr.is-highlight td {
   grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
   gap: 12px;
 }
+
+/* Owner: balance figures side by side. */
+.stat-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 24px;
+}

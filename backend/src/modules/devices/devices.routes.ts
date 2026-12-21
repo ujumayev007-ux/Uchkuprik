@@ -7,6 +7,7 @@ import { randomToken, sha256 } from '../../lib/crypto.js';
 import { audit } from '../audit/audit.js';
 import { isLocalClient } from '../control/network.js';
 import { ownerApprovalRequired } from './approval.js';
+import { activeMinutesSince, INACTIVE_REASON } from './inactivity.js';
 import {
   canAccessBranch,
   cookieNames,
@@ -55,6 +56,10 @@ export function devicesRouter(services: Services) {
           lastIp: device.lastIp,
           createdAt: device.createdAt,
           disabledAt: device.disabledAt,
+          // "inactive_7_days": switched off by the server after a week unused.
+          disabledReason: device.disabledReason,
+          inactiveBlocked: device.disabledReason === INACTIVE_REASON,
+          activeMinutes: device.activeMinutes,
           allowedUserIds: device.allowedUserIds,
         })),
       });
@@ -75,16 +80,25 @@ export function devicesRouter(services: Services) {
       res.json({ registered: false });
       return;
     }
-    const result = await db.device.updateMany({
+    const at = services.now?.() ?? new Date();
+    const device = await db.device.findFirst({
       where: { tokenHash: sha256(token), status: 'ACTIVE' },
-      data: {
-        lastSeenAt: services.now?.() ?? new Date(),
-        appVersion: version,
-        userAgent: req.get('user-agent')?.slice(0, 200) ?? null,
-        lastIp: req.ip ?? null,
-      },
+      select: { id: true, lastSeenAt: true },
     });
-    res.json({ registered: result.count > 0 });
+    if (device)
+      await db.device.update({
+        where: { id: device.id },
+        data: {
+          lastSeenAt: at,
+          activeMinutes: {
+            increment: activeMinutesSince(device.lastSeenAt, at),
+          },
+          appVersion: version,
+          userAgent: req.get('user-agent')?.slice(0, 200) ?? null,
+          lastIp: req.ip ?? null,
+        },
+      });
+    res.json({ registered: device !== null });
   });
 
   // Registers the browser that sends this request. The device token is only ever
@@ -281,7 +295,9 @@ export function devicesRouter(services: Services) {
           ...(input.name ? { name: input.name } : {}),
           ...(input.panel ? { panel: input.panel } : {}),
           ...(allowed ? { allowedUserIds: allowed } : {}),
-          ...(disabledAt !== undefined ? { disabledAt } : {}),
+          ...(disabledAt !== undefined
+            ? { disabledAt, disabledReason: null }
+            : {}),
         },
       });
       // Who may be signed in here changed: open sessions on this terminal end (the

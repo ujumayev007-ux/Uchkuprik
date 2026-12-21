@@ -110,6 +110,16 @@ export function DeviceCards({
                   {d.ip}: {device.lastIp ?? '—'} · {d.user}:{' '}
                   {device.currentUser ?? '—'}
                 </div>
+                {device.activeHours !== undefined && (
+                  <div className="muted small">
+                    {d.activeHours.replace('{n}', String(device.activeHours))}
+                    {device.idleDays !== null &&
+                    device.idleDays !== undefined &&
+                    device.idleDays >= 7
+                      ? ` · ${d.idleDays.replace('{n}', String(device.idleDays))}`
+                      : ''}
+                  </div>
+                )}
               </div>
               <Badge tone={tone(device.presence)}>
                 {d.presence[device.presence]}
@@ -176,7 +186,19 @@ export function DeviceCards({
                           {terminal.appVersion ?? '—'} ·{' '}
                           {formatDateTime(terminal.lastSeenAt)} ·{' '}
                           {terminal.lastIp ?? '—'}
+                          {terminal.activeHours !== undefined
+                            ? ` · ${d.activeHours.replace('{n}', String(terminal.activeHours))}`
+                            : ''}
                         </div>
+                        {terminal.blockedReason && (
+                          <div className="small">
+                            <Badge tone="danger">
+                              {d.terminalBlockedReason[
+                                terminal.blockedReason as keyof typeof d.terminalBlockedReason
+                              ] ?? terminal.blockedReason}
+                            </Badge>
+                          </div>
+                        )}
                       </div>
                       <Badge tone={tone(terminal.presence)}>
                         {d.presence[terminal.presence]}
@@ -219,6 +241,32 @@ export function DeviceCards({
                           </Button>
                         </>
                       )}
+                      {terminal.status === 'ACTIVE' &&
+                        device.capabilities?.includes('terminal_switch') && (
+                          <Button
+                            size="sm"
+                            variant={terminal.blockedReason ? 'primary' : 'ghost'}
+                            disabled={busy}
+                            onClick={async () => {
+                              if (
+                                !terminal.blockedReason &&
+                                !(await confirm(d.terminalDisableConfirm))
+                              )
+                                return;
+                              void run(
+                                () =>
+                                  ownerPost(
+                                    `/devices/${device.id}/terminals/${terminal.localId}/${terminal.blockedReason ? 'enable' : 'disable'}`,
+                                  ),
+                                d.terminalSwitchQueued,
+                              );
+                            }}
+                          >
+                            {terminal.blockedReason
+                              ? d.terminalEnable
+                              : d.terminalDisable}
+                          </Button>
+                        )}
                     </li>
                   ))}
                 </ul>

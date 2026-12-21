@@ -210,6 +210,52 @@ describe('the installed agent for the Owner', () => {
     });
   };
 
+  it('a terminal switched off for 7 unused days is reported and switched on by the Owner', async () => {
+    const { customerId, tenant } = await linkedRestaurant();
+    const branch = await install.db.branch.findFirstOrThrow({
+      where: { tenantId: tenant.tenant.id },
+    });
+    const terminal = await install.db.device.create({
+      data: {
+        tenantId: tenant.tenant.id,
+        branchId: branch.id,
+        name: 'Oshxona ekrani',
+        tokenHash: crypto.randomUUID(),
+        registeredById: tenant.owner.id,
+        panel: 'KITCHEN',
+        disabledAt: new Date(),
+        disabledReason: 'inactive_7_days',
+        activeMinutes: 90,
+      },
+    });
+    await beatOk();
+    const activation = await central.db.controlActivation.findFirstOrThrow({
+      where: { customerId, status: 'ACTIVE' },
+    });
+    expect(activation.capabilities).toContain('terminal_switch');
+    const reported = await central.db.controlTerminal.findFirstOrThrow({
+      where: { activationId: activation.id, localId: terminal.id },
+    });
+    expect(reported.blockedReason).toBe('inactive_7_days');
+    expect(reported.activeMinutes).toBe(90);
+    await queue(activation.id, {
+      type: 'device_switch',
+      localId: terminal.id,
+      enable: true,
+    });
+    await beatOk();
+    const after = await install.db.device.findUniqueOrThrow({
+      where: { id: terminal.id },
+    });
+    expect(after.disabledAt).toBeNull();
+    expect(after.disabledReason).toBeNull();
+    expect(
+      await install.db.auditLog.count({
+        where: { entityId: terminal.id, action: 'device.owner_enable' },
+      }),
+    ).toBe(1);
+  });
+
   it('renews the Device ID when the Owner asks; the restaurant waits for approval', async () => {
     const { customerId, tenant } = await linkedRestaurant();
     await beatOk();

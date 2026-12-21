@@ -228,6 +228,10 @@ export const messages = {
   userHasHistory:
     'Bu xodimning buyurtma va to‘lov tarixi bor, shuning uchun u butunlay o‘chirilmaydi: hisobi yopildi va ro‘yxatdan olib tashlandi, tarix saqlanib qoldi.',
   cannotDeleteSelf: 'O‘zingizni o‘chira olmaysiz.',
+  agentOutdated:
+    'Bu kompyuterdagi dastur eski: bu amalni bajara olmaydi. Restoran serverini yangilang, keyin qayta urinib ko‘ring.',
+  balanceNegative:
+    'Balans manfiy bo‘lib qolmaydi: ayiriladigan summa joriy balansdan katta. Summani kamaytiring.',
 } as const;
 
 export type MessageKey = keyof typeof messages;

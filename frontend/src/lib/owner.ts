@@ -198,6 +198,10 @@ export type TerminalRow = {
   lastIp: string | null;
   currentUser: string | null;
   presence: Presence;
+  // Switched off on the restaurant server: inactive_7_days, owner or admin.
+  blockedReason?: string | null;
+  activeHours?: number;
+  idleDays?: number | null;
 };
 
 export type DeviceRow = {
@@ -228,6 +232,8 @@ export type DeviceRow = {
   presence: Presence;
   activatedAt: string;
   lastHeartbeatAt: string | null;
+  activeHours?: number;
+  idleDays?: number | null;
   lastIp: string | null;
   currentUser: string | null;
   stats: Record<string, number | string | boolean | null> | null;
@@ -237,6 +243,31 @@ export type DeviceRow = {
 
 // Why a restaurant is blocked: the customer stopped, a licence suspended, a computer blocked.
 export type BlockReason = 'CUSTOMER' | 'LICENSE' | 'DEVICE';
+
+export type BillingState = 'OFF' | 'OK' | 'LOW' | 'GRACE' | 'BLOCKED';
+export type BillingInfo = {
+  balance: number;
+  tariffMonthly: number | null;
+  graceDays: number;
+  nextChargeAt: string | null;
+  daysToCharge: number | null;
+  state: BillingState;
+  blockedAt: string | null;
+  monthsCovered: number | null;
+};
+export type LedgerEntry = {
+  id: string;
+  kind: 'TOPUP' | 'CHARGE' | 'ADJUST';
+  amount: number;
+  balanceAfter: number;
+  txId: string;
+  method: string | null;
+  reference: string | null;
+  note: string | null;
+  periodFrom: string | null;
+  periodTo: string | null;
+  createdAt: string;
+};
 
 export type CustomerSummary = {
   id: string;
@@ -249,6 +280,7 @@ export type CustomerSummary = {
   license: LicenseRow | null;
   devices: Record<Presence, number>;
   branchCount: number;
+  billing?: BillingInfo;
   createdAt: string;
 };
 
@@ -280,5 +312,7 @@ export type CustomerDetail = {
     reference: string | null;
     paidAt: string;
   }[];
+  billing?: BillingInfo;
+  ledger?: LedgerEntry[];
   policy: PolicyDoc;
 };

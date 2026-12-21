@@ -34,6 +34,8 @@ type Device = {
   createdAt: string;
   panel?: string;
   disabledAt?: string | null;
+  disabledReason?: string | null;
+  activeMinutes?: number;
   allowedUserIds?: string[];
 };
 
@@ -303,7 +305,16 @@ export function DevicesPage() {
                   <td>{device.branchName}</td>
                   <td>
                     {device.status === 'ACTIVE' && device.disabledAt ? (
-                      <Badge tone="warning">{d.disabled}</Badge>
+                      <>
+                        <Badge tone="warning">{d.disabled}</Badge>
+                        {device.disabledReason && (
+                          <small className="muted block">
+                            {d.disabledReasons[
+                              device.disabledReason as keyof typeof d.disabledReasons
+                            ] ?? device.disabledReason}
+                          </small>
+                        )}
+                      </>
                     ) : device.status === 'ACTIVE' ? (
                       <Badge tone="success">{t.common.active}</Badge>
                     ) : device.status === 'PENDING' ? (
@@ -314,6 +325,14 @@ export function DevicesPage() {
                   </td>
                   <td>
                     {formatDateTime(device.lastSeenAt, t.common.never)}
+                    {(device.activeMinutes ?? 0) > 0 && (
+                      <small className="muted block">
+                        {d.activeHours.replace(
+                          '{n}',
+                          String(Math.round((device.activeMinutes! / 60) * 10) / 10),
+                        )}
+                      </small>
+                    )}
                     {device.status === 'ACTIVE' && device.lastSeenAt && (
                       <>
                         {' '}

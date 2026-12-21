@@ -17,6 +17,8 @@ import { formatDateTime, formatMoney } from '../../lib/format';
 import {
   ownerApi,
   ownerPost,
+  ownerPut,
+  type BillingInfo,
   type CustomerDetail,
   type CustomerSummary,
   type FeatureDef,
@@ -31,6 +33,264 @@ import { RemoteSection } from './OwnerRemote';
 const c = t.owner.customers;
 const l = t.owner.license;
 const pay = t.owner.payments;
+const bal = t.owner.balance;
+
+const billingTone = (billing: BillingInfo) =>
+  billing.state === 'BLOCKED'
+    ? 'danger'
+    : billing.state === 'GRACE' || billing.state === 'LOW'
+      ? 'warning'
+      : billing.state === 'OK'
+        ? 'success'
+        : 'neutral';
+
+const newRequestId = () =>
+  typeof crypto !== 'undefined' && 'randomUUID' in crypto
+    ? crypto.randomUUID()
+    : '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, (ch) =>
+        (
+          Number(ch) ^
+          (Math.floor(Math.random() * 256) & (15 >> (Number(ch) / 4)))
+        ).toString(16),
+      );
+
+function BalanceSection({
+  customer,
+  onChange,
+}: {
+  customer: CustomerDetail;
+  onChange: () => void;
+}) {
+  const { run, busy } = useRun();
+  const toast = useToast();
+  const { confirm, element } = useConfirm();
+  const billing = customer.billing;
+  const [tariff, setTariff] = useState(
+    billing?.tariffMonthly ? String(billing.tariffMonthly) : '',
+  );
+  const [grace, setGrace] = useState(String(billing?.graceDays ?? 3));
+  const [chargeDate, setChargeDate] = useState(
+    billing?.nextChargeAt
+      ? new Date(new Date(billing.nextChargeAt).getTime() + 5 * 3_600_000)
+          .toISOString()
+          .slice(0, 10)
+      : '',
+  );
+  const [other, setOther] = useState('');
+  const [method, setMethod] = useState('CASH');
+  const [adjust, setAdjust] = useState({ amount: '', note: '' });
+  // One id per intended top-up: a retried click after a lost answer is not doubled.
+  const [requestId, setRequestId] = useState(newRequestId);
+  if (!billing) return null;
+  const add = async (amount: number) => {
+    if (!amount) return;
+    if (
+      !(await confirm(
+        bal.topUpConfirm
+          .replace('{name}', customer.name)
+          .replace('{amount}', formatMoney(amount)),
+      ))
+    )
+      return;
+    void run(async () => {
+      const result = await ownerPost<{ txId: string }>(
+        `/customers/${customer.id}/topups`,
+        { amount, method, requestId },
+      );
+      setRequestId(newRequestId());
+      setOther('');
+      toast(bal.toppedUp.replace('{tx}', result.txId));
+      onChange();
+    });
+  };
+  return (
+    <section className="card stack">
+      <div className="toolbar">
+        <h3 className="section-title grow">{bal.title}</h3>
+        <Badge tone={billingTone(billing)}>{bal.states[billing.state]}</Badge>
+      </div>
+      <div className="stat-row">
+        <div>
+          <span className="muted small">{bal.balance}</span>
+          <strong className="block">{formatMoney(billing.balance)}</strong>
+        </div>
+        <div>
+          <span className="muted small">{bal.tariff}</span>
+          <strong className="block">
+            {billing.tariffMonthly
+              ? formatMoney(billing.tariffMonthly)
+              : bal.tariffNone}
+          </strong>
+        </div>
+        {billing.nextChargeAt && (
+          <div>
+            <span className="muted small">{bal.nextCharge}</span>
+            <strong className="block">
+              {formatDateTime(billing.nextChargeAt)}
+            </strong>
+            <span className="muted small">
+              {billing.daysToCharge !== null && billing.daysToCharge >= 0
+                ? bal.daysToCharge.replace('{n}', String(billing.daysToCharge))
+                : ''}
+              {billing.monthsCovered !== null
+                ? ` · ${bal.covered.replace('{n}', String(billing.monthsCovered))}`
+                : ''}
+            </span>
+          </div>
+        )}
+      </div>
+      <div className="toolbar">
+        <strong>{bal.topUp}:</strong>
+        {[150_000, 200_000, 300_000].map((amount) => (
+          <Button
+            key={amount}
+            size="sm"
+            variant="primary"
+            disabled={busy}
+            onClick={() => void add(amount)}
+          >
+            {formatMoney(amount)}
+          </Button>
+        ))}
+        <input
+          className="input"
+          inputMode="numeric"
+          placeholder={bal.other}
+          aria-label={bal.other}
+          value={other}
+          style={{ maxWidth: 150 }}
+          onChange={(event) => setOther(event.target.value.replace(/\D/g, ''))}
+        />
+        <Button
+          size="sm"
+          disabled={busy || Number(other) < 1000}
+          onClick={() => void add(Number(other))}
+        >
+          {bal.topUp}
+        </Button>
+        <select
+          aria-label={pay.method}
+          value={method}
+          onChange={(event) => setMethod(event.target.value)}
+        >
+          {Object.entries(pay.methods).map(([key, label]) => (
+            <option key={key} value={key}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </div>
+      <details>
+        <summary>{bal.saveTariff}</summary>
+        <p className="muted small">{bal.tariffHint}</p>
+        <div className="form-grid">
+          <TextField
+            label={bal.tariff}
+            inputMode="numeric"
+            value={tariff}
+            onChange={(event) => setTariff(event.target.value.replace(/\D/g, ''))}
+          />
+          <TextField
+            label={bal.grace}
+            inputMode="numeric"
+            value={grace}
+            onChange={(event) => setGrace(event.target.value.replace(/\D/g, ''))}
+          />
+          <TextField
+            label={bal.nextCharge}
+            type="date"
+            value={chargeDate}
+            onChange={(event) => setChargeDate(event.target.value)}
+          />
+        </div>
+        <Button
+          variant="primary"
+          busy={busy}
+          onClick={() =>
+            void run(async () => {
+              await ownerPut(`/customers/${customer.id}/billing`, {
+                tariffMonthly: tariff ? Number(tariff) : null,
+                graceDays: Number(grace || '0'),
+                ...(chargeDate ? { nextChargeDate: chargeDate } : {}),
+              });
+              onChange();
+            }, bal.tariffSaved)
+          }
+        >
+          {bal.saveTariff}
+        </Button>
+      </details>
+      <details>
+        <summary>{bal.adjust}</summary>
+        <div className="form-grid">
+          <TextField
+            label={pay.amount}
+            value={adjust.amount}
+            onChange={(event) =>
+              setAdjust({
+                ...adjust,
+                amount: event.target.value.replace(/[^\d-]/g, ''),
+              })
+            }
+          />
+          <TextField
+            label={bal.adjustReason}
+            value={adjust.note}
+            onChange={(event) =>
+              setAdjust({ ...adjust, note: event.target.value })
+            }
+          />
+        </div>
+        <Button
+          busy={busy}
+          disabled={
+            !/^-?\d+$/.test(adjust.amount) ||
+            Number(adjust.amount) === 0 ||
+            adjust.note.trim().length < 3
+          }
+          onClick={() =>
+            void run(async () => {
+              await ownerPost(`/customers/${customer.id}/balance-adjust`, {
+                amount: Number(adjust.amount),
+                note: adjust.note.trim(),
+              });
+              setAdjust({ amount: '', note: '' });
+              onChange();
+            }, bal.adjusted)
+          }
+        >
+          {bal.adjust}
+        </Button>
+      </details>
+      <details>
+        <summary>{bal.ledger}</summary>
+        {(customer.ledger ?? []).length === 0 ? (
+          <p className="muted small">{bal.ledgerNone}</p>
+        ) : (
+          <ul className="ops-list">
+            {(customer.ledger ?? []).map((entry) => (
+              <li key={entry.id} className="ops-item">
+                <div className="grow">
+                  <strong>
+                    {entry.amount > 0 ? '+' : '−'}
+                    {formatMoney(Math.abs(entry.amount))}
+                  </strong>{' '}
+                  {bal.kinds[entry.kind]}
+                  <div className="muted small">
+                    {formatDateTime(entry.createdAt)} · {bal.after}{' '}
+                    {formatMoney(entry.balanceAfter)} · <code>{entry.txId}</code>
+                    {entry.note ? ` · ${entry.note}` : ''}
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </details>
+      {element}
+    </section>
+  );
+}
 
 const licenseTone = (license: LicenseRow) =>
   license.status !== 'ACTIVE' || license.expired
@@ -467,6 +727,11 @@ function CustomerDetailView({
           .join(' · ')}
       </p>
       <LicenseSection customer={customer} onChange={reload} />
+      <BalanceSection
+        key={`${customer.billing?.tariffMonthly}:${customer.billing?.nextChargeAt}`}
+        customer={customer}
+        onChange={reload}
+      />
       <PaymentSection customer={customer} onChange={reload} />
       <section className="card stack">
         <h3 className="section-title">{t.owner.devices.title}</h3>
@@ -574,6 +839,12 @@ export function CustomersTab({ catalog }: { catalog: FeatureDef[] }) {
                         '{n}',
                         String(customer.license.daysLeft),
                       )}
+                </Badge>
+              )}
+              {customer.billing && customer.billing.state !== 'OFF' && (
+                <Badge tone={billingTone(customer.billing)}>
+                  {formatMoney(customer.billing.balance)} ·{' '}
+                  {bal.states[customer.billing.state]}
                 </Badge>
               )}
               <Badge tone={customer.status === 'ACTIVE' ? 'success' : 'danger'}>

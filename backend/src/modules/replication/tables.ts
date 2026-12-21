@@ -26,6 +26,7 @@ export const EXCLUDED_TABLES = new Set([
   'subscriptions',
   'invoices',
   'control_customers',
+  'control_balance_entries',
   'stock_alerts',
   'order_codes',
   'evidence_files',

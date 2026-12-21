@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { activeMinutesSince } from '../devices/inactivity.js';
 import { Router, type Request } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
@@ -454,6 +455,8 @@ export function deviceRouter(services: Services) {
           lastSeenAt: z.iso.datetime().nullable().optional(),
           lastIp: z.string().max(60).nullable().optional(),
           currentUser: z.string().max(80).nullable().optional(),
+          blockedReason: z.string().max(40).nullable().optional(),
+          activeMinutes: z.number().int().min(0).max(100_000_000).optional(),
         }),
       )
       .max(200)
@@ -515,6 +518,9 @@ export function deviceRouter(services: Services) {
         where: { id: activation.id },
         data: {
           lastHeartbeatAt: at,
+          activeMinutes: {
+            increment: activeMinutesSince(activation.lastHeartbeatAt, at),
+          },
           lastIp: req.ip ?? null,
           appVersion: beat.appVersion ?? activation.appVersion,
           currentUser: beat.currentUser ?? null,
@@ -570,6 +576,10 @@ export function deviceRouter(services: Services) {
             : null,
           lastIp: terminal.lastIp ?? null,
           currentUser: terminal.currentUser ?? null,
+          blockedReason: terminal.blockedReason ?? null,
+          ...(terminal.activeMinutes !== undefined
+            ? { activeMinutes: terminal.activeMinutes }
+            : {}),
         };
         await tx.controlTerminal.upsert({
           where: {

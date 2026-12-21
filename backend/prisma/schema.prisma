@@ -225,6 +225,10 @@ model Device {
   revokedAt      DateTime?
   // Switched off for a while by the restaurant Admin (no PIN sign-in until switched on).
   disabledAt     DateTime?
+  // Why it was switched off: "inactive_7_days" (server), "owner"; null = the Admin.
+  disabledReason String?
+  // Minutes in use (heartbeats less than 3 minutes apart).
+  activeMinutes  Int          @default(0)
   // Employees allowed to sign in here by PIN (empty: everyone the panel allows).
   allowedUserIds String[]     @default([])
 
@@ -2743,18 +2747,32 @@ enum ControlCustomerStatus {
 
 // A restaurant business under central control (a tenant of the SUPER_OWNER).
 model ControlCustomer {
-  id             String                @id @default(uuid(7)) @db.Uuid
-  name           String
-  contactName    String?
-  phone          String?
-  note           String?
-  status         ControlCustomerStatus @default(ACTIVE)
+  id               String                @id @default(uuid(7)) @db.Uuid
+  name             String
+  contactName      String?
+  phone            String?
+  note             String?
+  status           ControlCustomerStatus @default(ACTIVE)
   // Cloud-hosted tenant this customer corresponds to, when it runs on this server.
-  tenantId       String?               @unique @db.Uuid
+  tenantId         String?               @unique @db.Uuid
   // Local tenant of the first activated install; later activations must match.
-  boundTenantKey String?
-  createdAt      DateTime              @default(now())
-  updatedAt      DateTime              @updatedAt
+  boundTenantKey   String?
+  // Prepaid balance (UZS); the monthly tariff is taken from it automatically.
+  balance          Int                   @default(0)
+  // Monthly price (UZS); null = automatic billing off.
+  tariffMonthly    Int?
+  // Days the restaurant keeps working after an unpaid charge date.
+  graceDays        Int                   @default(3)
+  nextChargeAt     DateTime?
+  // OFF, OK, LOW (warned: balance short), GRACE, BLOCKED.
+  billingState     String                @default("OFF")
+  // Last warning sent ("7:2026-12-28"), so each is sent once per charge date.
+  billingWarning   String?
+  billingBlockedAt DateTime?
+  createdAt        DateTime              @default(now())
+  updatedAt        DateTime              @updatedAt
+
+  balanceEntries ControlBalanceEntry[]
 
   licenses      ControlLicense[]
   activations   ControlActivation[]
@@ -2811,6 +2829,29 @@ model ControlLicense {
   @@map("control_licenses")
 }
 
+// Every change of a customer's balance: TOPUP, CHARGE (monthly tariff) or ADJUST.
+// Append-only (a trigger refuses UPDATE and DELETE); txId is unique per operation.
+model ControlBalanceEntry {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  customerId   String    @db.Uuid
+  kind         String
+  amount       Int
+  balanceAfter Int
+  txId         String    @unique
+  method       String?
+  reference    String?
+  note         String?
+  periodFrom   DateTime?
+  periodTo     DateTime?
+  createdById  String?   @db.Uuid
+  createdAt    DateTime  @default(now())
+
+  customer ControlCustomer @relation(fields: [customerId], references: [id], onDelete: Restrict)
+
+  @@index([customerId, createdAt])
+  @@map("control_balance_entries")
+}
+
 model ControlPayment {
   id           String   @id @default(uuid(7)) @db.Uuid
   customerId   String   @db.Uuid
@@ -2862,6 +2903,8 @@ model ControlActivation {
   lastHeartbeatAt DateTime?
   lastIp          String?
   currentUser     String?
+  // Minutes the computer was online (heartbeats less than 3 minutes apart).
+  activeMinutes   Int                     @default(0)
   // Highest request counter seen; lower or equal counters are replays.
   lastSeq         BigInt                  @default(0)
   // Commands for the device (terminate sessions...), delivered on its next beat.
@@ -2894,20 +2937,23 @@ model ControlActivation {
 // Terminals (kitchen screens, waiter phones) registered on a cashier host, as
 // reported by the host.
 model ControlTerminal {
-  id           String    @id @default(uuid(7)) @db.Uuid
-  activationId String    @db.Uuid
-  localId      String
-  name         String
-  branchName   String?
-  panel        String    @default("OTHER")
-  status       String    @default("ACTIVE")
-  appVersion   String?
-  model        String?
-  os           String?
-  lastSeenAt   DateTime?
-  lastIp       String?
-  currentUser  String?
-  updatedAt    DateTime  @updatedAt
+  id            String    @id @default(uuid(7)) @db.Uuid
+  activationId  String    @db.Uuid
+  localId       String
+  name          String
+  branchName    String?
+  panel         String    @default("OTHER")
+  status        String    @default("ACTIVE")
+  appVersion    String?
+  model         String?
+  os            String?
+  lastSeenAt    DateTime?
+  lastIp        String?
+  currentUser   String?
+  // Why the server blocked it ("inactive_7_days"); null when the Owner blocked it.
+  blockedReason String?
+  activeMinutes Int       @default(0)
+  updatedAt     DateTime  @updatedAt
 
   activation ControlActivation @relation(fields: [activationId], references: [id], onDelete: Cascade)
 
