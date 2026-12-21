@@ -1,0 +1,89 @@
+FAST FOOD 1.17.0 — BARQARORLIK YANGILANISHI (21.12.2026)
+==========================================================
+
+Kimga: restoran egasi, administrator va o‘rnatuvchi.
+O‘rnatish tartibi o‘zgarmagan: avval Kassa kompyuteridagi FastFood Server,
+keyin Terminal va telefon/TV ilovalari. Ma’lumotlar bazasi saqlanadi,
+yangilashdan oldin avtomatik zaxira nusxa olinadi.
+
+1. PRINTERLAR
+-------------
+- Kassada tanlangan printer endi qaytib o‘zgarib ketmaydi (sabab: sozlama
+  oynasi har safar eski saqlangan qiymatni qayta yuklab, tanlovni bosib
+  ketayotgan edi).
+- Har bir terminalda uchta printer: Chek printeri, Oshxona printeri va
+  Qo‘shimcha printer (masalan bar). Sozlama shu kompyuterda saqlanadi.
+- Mahsulot yoki kategoriya uchun «Chop etish bo‘limi»: Bar → qo‘shimcha
+  printer, Kassa → oshxona chekiga chiqmaydi. Mahsulot sozlamasi
+  kategoriyadan ustun.
+- Printer holati (USB / tarmoq IP / umumiy), chop etish navbati, xato
+  bo‘lsa «Qayta urinish». Bir buyurtma ikki marta chiqmaydi; dastur
+  qayta ishga tushsa navbat saqlanadi.
+
+2. KASSA SAVATI
+---------------
+- Ko‘p taom qo‘shilganda ro‘yxat aylantiriladi; jami summa, chegirma va
+  «To‘lash / Yuborish» tugmalari doim pastda ko‘rinadi.
+- Tugma ikki marta bosilsa ham buyurtma bitta bo‘ladi («Yuborilmoqda...»).
+  Bo‘sh buyurtma yuborilmaydi.
+
+3. ALOQA (LAN / INTERNET)
+-------------------------
+- So‘rovlar 25 soniyadan keyin to‘xtaydi (dastur qotib qolmaydi), uzilish
+  ~18 soniyada aniqlanadi.
+- Server bilan aloqa yo‘q paytda buyurtma kompyuterda saqlanadi
+  («Kutilmoqda») va aloqa tiklanganda o‘zi yuboriladi; oshxona cheki ham
+  shunda chiqadi. Bekor qilish va qayta yuborish mumkin.
+- Yuqori panelda aloqa holati; bosilsa «Diagnostika»: server manzili,
+  ping, oxirgi xato, navbatdagi buyurtma va cheklar, printerlar,
+  sinxronlash holati.
+
+4. XAVFSIZ O‘CHIRISH
+--------------------
+- Xodim, ombor mahsuloti, menyu kategoriyasi, zal va stol: tarixi bo‘lsa
+  butunlay o‘chmaydi, arxivlanadi yoki nofaol qilinadi (hisobotlar
+  saqlanadi). Bog‘liq yozuv bo‘lsa sababi o‘zbekcha aytiladi.
+- Stolni vaqtincha yopish / qayta ochish, kategoriyalar tartibini ↑↓.
+
+5. AUDIT
+--------
+- Audit jurnali endi markaziy serverga ham yuboriladi (o‘zgartirib
+  bo‘lmaydi).
+- Filtrlar: bugun, kecha, shu hafta, shu oy, tanlangan sana, modul, amal,
+  xodim, rol, filial, qurilma, smena, buyurtma raqami, natija.
+- Eski / yangi qiymatlar ko‘rinadi.
+- Excel, PDF, Word yuklab olish (sarlavha, davr, filtrlar, jami va kim
+  tuzgani bilan).
+- Telegram kunlik hisoboti boyitildi: o‘rtacha chek, to‘lov turlari,
+  bozorlik va xarajatlar, kunning audit xulosasi (bekor qilish, qaytarish,
+  chegirma, o‘chirish, rad etilgan urinishlar).
+
+6. OWNER: MIJOZ BALANSI VA TARIF
+--------------------------------
+- Mijoz kartasida «Balans va tarif»: 150 000 / 200 000 / 300 000 so‘m yoki
+  boshqa summa bilan to‘ldirish; har bir amalning tranzaksiya raqami bor.
+- Oylik tarif har oy balansdan avtomatik yechiladi va litsenziya bir oyga
+  uzayadi. Balans yetmasa 7 va 3 kun oldin ogohlantiriladi, keyin
+  imtiyozli kunlar, so‘ng blok. Balans to‘ldirilishi bilan avtomatik
+  tiklanadi. Balans hech qachon manfiy bo‘lmaydi, tarix o‘zgartirilmaydi.
+- Tarif belgilanmagan mijozlarda hech narsa o‘zgarmaydi.
+
+7. QURILMALAR
+-------------
+- Har bir qurilmaning faol vaqti (soat) hisoblanadi.
+- 7 ish kuni (restoran ishlagan kunlar) ishlatilmagan terminal server
+  tomonidan avtomatik o‘chiriladi. Restoran yopiq bo‘lgan kunlar
+  hisoblanmaydi. «Qurilmalar → Yoqish» yoki Owner panelidan qayta yoqiladi.
+
+8. RASMLAR VA MOLIYA
+--------------------
+- Mahsulot rasmi 1 MB dan oshsa avtomatik kichraytiriladi.
+- Moliya: «Haqiqiy sof foyda» bozorlikni ikki marta hisoblamaydi;
+  alohida «Pul oqimi natijasi» va «Omborda qolgan xarid» ko‘rsatiladi.
+
+TASHQI SOZLAMALAR (dasturdan tashqari)
+--------------------------------------
+- fastfood.azum.uz manzili DNS’da hali yo‘q: domen boshqaruvida CNAME
+  yozuvi qo‘shilishi kerak (batafsil yakuniy hisobotda).
+- Telegram bot tokeni va chat ID faqat dastur ichida kiritiladi, kodda
+  saqlanmaydi.
