@@ -18,25 +18,44 @@ const dataUrlOf = (file: File) =>
     reader.readAsDataURL(file);
   });
 
-/** Reduces a photo (phone pictures are several MB) to at most 1024 px before upload. */
+// The restaurant server accepts at most 1 MB per picture.
+const TARGET_BYTES = 950 * 1024;
+
+/**
+ * Reduces a photo (phone pictures are several MB) to at most 1024 px before upload,
+ * stepping quality and size down until it fits the server's limit.
+ */
 async function reduce(file: File): Promise<File> {
   const image = new Image();
   image.src = await dataUrlOf(file);
   await image.decode();
-  const scale = Math.min(1, MAX_SIDE / Math.max(image.width, image.height));
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.round(image.width * scale));
-  canvas.height = Math.max(1, Math.round(image.height * scale));
-  const context = canvas.getContext('2d');
-  if (!context) return file;
-  context.drawImage(image, 0, 0, canvas.width, canvas.height);
-  const encode = (type: string) =>
-    new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, 0.82));
-  // WebP where the browser can write it, JPEG otherwise (older Android WebViews).
-  let blob = await encode('image/webp');
-  if (!blob || blob.type !== 'image/webp') blob = await encode('image/jpeg');
-  if (!blob || blob.size >= file.size) return file;
-  return new File([blob], 'rasm', { type: blob.type });
+  const attempts: [number, number][] = [
+    [MAX_SIDE, 0.82],
+    [MAX_SIDE, 0.7],
+    [800, 0.7],
+    [640, 0.6],
+  ];
+  let best: Blob | null = null;
+  for (const [side, quality] of attempts) {
+    const scale = Math.min(1, side / Math.max(image.width, image.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(image.width * scale));
+    canvas.height = Math.max(1, Math.round(image.height * scale));
+    const context = canvas.getContext('2d');
+    if (!context) return file;
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const encode = (type: string) =>
+      new Promise<Blob | null>((resolve) =>
+        canvas.toBlob(resolve, type, quality),
+      );
+    // WebP where the browser can write it, JPEG otherwise (older Android WebViews).
+    let blob = await encode('image/webp');
+    if (!blob || blob.type !== 'image/webp') blob = await encode('image/jpeg');
+    if (blob && (!best || blob.size < best.size)) best = blob;
+    if (best && best.size <= TARGET_BYTES) break;
+  }
+  if (!best || (best.size >= file.size && file.size <= TARGET_BYTES)) return file;
+  return new File([best], 'rasm', { type: best.type });
 }
 
 /**

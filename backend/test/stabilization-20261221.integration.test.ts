@@ -392,3 +392,44 @@ describe('audit log', () => {
     expect(new Set(rows.map((r) => r.uid)).size).toBe(rows.length);
   });
 });
+
+describe('finance', () => {
+  it('real net profit does not count market purchases twice; cash flow shows them', async () => {
+    const s = await setup();
+    const today = new Date(Date.now() + 5 * 3_600_000).toISOString().slice(0, 10);
+    const branch = await ctx.db.branch.findFirstOrThrow({
+      where: { tenantId: s.tenant.tenant.id },
+    });
+    await ctx.db.expense.create({
+      data: {
+        tenantId: s.tenant.tenant.id,
+        branchId: branch.id,
+        category: 'Bozorlik',
+        amount: 50000,
+        date: new Date(`${today}T00:00:00.000Z`),
+        createdById: s.tenant.owner.id,
+      },
+    });
+    await post(s.owner, '/expenses', {
+      category: 'Ijara',
+      amount: 10000,
+      date: today,
+    }).expect(201);
+    const report = await s.owner
+      .get(`/api/reports/pnl?from=${today}&to=${today}`)
+      .expect(200);
+    expect(report.body).toMatchObject({
+      revenue: 0,
+      cogs: 0,
+      marketPurchases: 50000,
+      operatingExpenses: 10000,
+      netProfit: -10000,
+      cashResult: -60000,
+      stockBuildUp: 50000,
+    });
+    const csv = await s.owner
+      .get(`/api/reports/pnl.csv?from=${today}&to=${today}`)
+      .expect(200);
+    expect(csv.text).toContain('Pul oqimi natijasi');
+  });
+});

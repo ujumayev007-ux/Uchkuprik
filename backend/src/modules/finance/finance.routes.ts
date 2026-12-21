@@ -456,6 +456,13 @@ export function financeRouter(services: Services) {
       (sum, row) => sum + (row._sum.amount ?? 0),
       0,
     );
+    // Market purchases (Bozorlik) bought goods into stock: their cost reaches profit
+    // through the cost of goods when the dishes are sold, so counting them again as
+    // an expense would count them twice. They are shown apart, and in the cash flow.
+    const marketPurchases = expenses
+      .filter((row) => row.category === 'Bozorlik')
+      .reduce((sum, row) => sum + (row._sum.amount ?? 0), 0);
+    const operatingExpenses = expenseTotal - marketPurchases;
     const payrollTotal = payroll._sum.total ?? 0;
     return {
       from,
@@ -472,8 +479,15 @@ export function financeRouter(services: Services) {
         amount: row._sum.amount ?? 0,
       })),
       expenseTotal,
+      marketPurchases,
+      operatingExpenses,
       payroll: payrollTotal,
-      netProfit: revenue - cogs - expenseTotal - payrollTotal,
+      // Real profit: sales − cost of what was sold − running costs − wages.
+      netProfit: revenue - cogs - operatingExpenses - payrollTotal,
+      // Money in − money out in the period (purchases paid now, used later).
+      cashResult: revenue - marketPurchases - operatingExpenses - payrollTotal,
+      // Purchases above the cost of goods stayed in stock (negative: stock used up).
+      stockBuildUp: marketPurchases - cogs,
     };
   };
 
@@ -503,15 +517,20 @@ export function financeRouter(services: Services) {
         `foyda-zarar-${query.from}-${query.to}.csv`,
         ['modda', 'summa'],
         [
-          ['Tushum', report.revenue],
-          ['Tannarx', report.cogs],
+          ['Savdo (tushum)', report.revenue],
+          ['Sotilgan mahsulot tannarxi', report.cogs],
           ['Yalpi foyda', report.grossProfit],
-          ...report.expenses.map(
-            (row) =>
-              [`Xarajat: ${row.category}`, row.amount] as [string, number],
-          ),
+          ...report.expenses
+            .filter((row) => row.category !== 'Bozorlik')
+            .map(
+              (row) =>
+                [`Xarajat: ${row.category}`, row.amount] as [string, number],
+            ),
           ['Ish haqi', report.payroll],
-          ['Sof foyda', report.netProfit],
+          ['Haqiqiy sof foyda', report.netProfit],
+          ['Bozorlik (omborga xarid)', report.marketPurchases],
+          ['Pul oqimi natijasi', report.cashResult],
+          ['Omborda qolgan xarid (+) / ombordan sarflangan (−)', report.stockBuildUp],
         ],
       );
     },

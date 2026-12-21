@@ -258,7 +258,7 @@ describe('finance', () => {
         .expect(200)
     ).text;
     expect(csvText.startsWith('﻿')).toBe(true);
-    expect(csvText).toContain('"Sof foyda";40000');
+    expect(csvText).toContain('"Haqiqiy sof foyda";40000');
 
     const branches = await s.owner
       .get(`/api/reports/branches?from=${today}&to=${today}`)

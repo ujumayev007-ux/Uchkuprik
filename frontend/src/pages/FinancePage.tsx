@@ -29,6 +29,10 @@ type Pnl = {
   expenseTotal: number;
   payroll: number;
   netProfit: number;
+  marketPurchases?: number;
+  operatingExpenses?: number;
+  cashResult?: number;
+  stockBuildUp?: number;
 };
 
 function useRange() {
@@ -115,7 +119,9 @@ function PnlTab() {
               <dd>−{formatMoney(pnl.data.cogs)}</dd>
               <dt className="strong">{t.finance.grossProfit}</dt>
               <dd className="strong">{formatMoney(pnl.data.grossProfit)}</dd>
-              {pnl.data.expenses.map((row) => (
+              {pnl.data.expenses
+                .filter((row) => row.category !== 'Bozorlik')
+                .map((row) => (
                 <div key={row.category} className="totals-row">
                   <dt>
                     {t.finance.expenses}: {row.category}
@@ -128,6 +134,28 @@ function PnlTab() {
               <dt className="strong">{t.finance.netProfit}</dt>
               <dd className="strong">{formatMoney(pnl.data.netProfit)}</dd>
             </dl>
+            {pnl.data.cashResult !== undefined && (
+              <>
+                <h3>{t.finance.cashFlowTitle}</h3>
+                <dl className="totals">
+                  <dt>{t.finance.revenue}</dt>
+                  <dd>{formatMoney(pnl.data.revenue)}</dd>
+                  <dt>{t.finance.marketPurchases}</dt>
+                  <dd>−{formatMoney(pnl.data.marketPurchases ?? 0)}</dd>
+                  <dt>{t.finance.operatingExpenses}</dt>
+                  <dd>−{formatMoney(pnl.data.operatingExpenses ?? 0)}</dd>
+                  <dt>{t.finance.payroll}</dt>
+                  <dd>−{formatMoney(pnl.data.payroll)}</dd>
+                  <dt className="strong">{t.finance.cashResult}</dt>
+                  <dd className="strong">
+                    {formatMoney(pnl.data.cashResult)}
+                  </dd>
+                  <dt>{t.finance.stockBuildUp}</dt>
+                  <dd>{formatMoney(pnl.data.stockBuildUp ?? 0)}</dd>
+                </dl>
+                <p className="muted small">{t.finance.profitVsCash}</p>
+              </>
+            )}
             <div className="form-actions">
               <a
                 className="btn btn-secondary btn-sm"
