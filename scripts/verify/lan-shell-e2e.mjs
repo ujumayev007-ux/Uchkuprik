@@ -5,8 +5,9 @@ import http from 'node:http';
 import os from 'node:os';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const root = 'C:/Users/PRESTIGE/fastfood-app';
+const root = fileURLToPath(new URL('../..', import.meta.url)).replace(/[\\/]$/, '').replace(/\\/g, '/');
 const require = createRequire(`${root}/package.json`);
 const { chromium } = require('@playwright/test');
 const lan = require(`${root}/desktop/lan.cjs`);

@@ -2,7 +2,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const lan = require('C:/Users/PRESTIGE/fastfood-app/desktop/lan.cjs');
+const lan = require(path.join(__dirname, '..', '..', 'desktop', 'lan.cjs'));
 const ok = [];
 const check = (n, v, d = '') => {
   ok.push(v);
