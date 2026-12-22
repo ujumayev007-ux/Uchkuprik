@@ -69,6 +69,11 @@ const schema = z
       .default(20),
     // Desktop/LAN mode: also accept requests whose Origin is this server itself
     // (terminals reach it by IP address), still rejecting foreign origins.
+    // Owner approval of new sign-in devices (switching it off is for support only).
+    LOGIN_DEVICE_APPROVAL: z
+      .enum(['true', 'false'])
+      .default('true')
+      .transform((value) => value === 'true'),
     ALLOW_SAME_HOST_ORIGIN: z
       .enum(['true', 'false'])
       .default('false')

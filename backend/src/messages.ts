@@ -84,6 +84,14 @@ export const messages = {
   devicePending:
     'Bu qurilma ro‘yxatdan o‘tkazildi va Owner tasdig‘ini kutmoqda. Tasdiqlangach o‘zi ishga tushadi.',
   conflict: 'Bunday yozuv allaqachon mavjud.',
+  loginDevicePending:
+    'Bu qurilmadan birinchi marta kiryapsiz. Restoran egasining (Owner) tasdig‘i kutilmoqda: tasdiqlangach kirish o‘zi davom etadi.',
+  loginDeviceRejected:
+    'Restoran egasi (Owner) bu qurilmadan kirishni rad etgan. Boshqa qurilmadan kiring yoki restoran egasiga murojaat qiling.',
+  loginDeviceOwnerOnly:
+    'Qurilmalarni faqat restoran egasi (Owner) tasdiqlaydi yoki boshqaradi.',
+  loginDeviceRequestStale:
+    'Bu so‘rovga endi javob berib bo‘lmaydi: muddati tugagan yoki unga allaqachon javob berilgan.',
   weakPassword:
     'Parol kamida 10 ta belgidan iborat bo‘lishi va harf hamda raqamni o‘z ichiga olishi kerak.',
   lastOwner: 'Kamida bitta faol biznes egasi qolishi kerak.',

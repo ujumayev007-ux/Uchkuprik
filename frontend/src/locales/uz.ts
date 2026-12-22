@@ -2469,6 +2469,7 @@ export const uz = {
       'report.auto': 'Tayyorlangan hisobotni avtomatik yuborish',
       'order.online': 'Yangi onlayn buyurtmalar',
       incident: 'Jiddiy hodisalar',
+      'device.approval': 'Yangi qurilmadan kirish so‘rovlari',
     },
     testEvent: 'Sinov',
     branches: 'Filiallar',
@@ -2523,7 +2524,8 @@ export const uz = {
         'Chat topilmadi. Qabul qiluvchini «Telegram’da ulash» orqali qayta ulang.',
       TG_TOKEN_INVALID:
         'Bot tokeni noto‘g‘ri yoki bekor qilingan. «Telegram bot» bo‘limida yangi token kiriting.',
-      TG_RATE_LIMIT: 'Telegram vaqtincha cheklov qo‘ydi. Biroz keyin qayta yuboriladi.',
+      TG_RATE_LIMIT:
+        'Telegram vaqtincha cheklov qo‘ydi. Biroz keyin qayta yuboriladi.',
       TG_WEBHOOK_CONFLICT:
         'Bu botga boshqa server webhook o‘rnatgan. Xabar yuborish ishlaydi, lekin ulash uchun chat ID qo‘lda kiritiladi.',
       TG_DISABLED: 'Telegram bildirishnomalari o‘chirilgan.',
@@ -2853,7 +2855,8 @@ export const uz = {
     open: 'Buyurtma ochiq',
     hasReady: 'Tayyor taom bor',
     ready: 'Tayyor',
-    readyHint: 'Oshxona tayyorlagan taomlar. Stolga olib borgach «Olib ketildi» ni bosing.',
+    readyHint:
+      'Oshxona tayyorlagan taomlar. Stolga olib borgach «Olib ketildi» ni bosing.',
     noReady: 'Hozircha tayyor taom yo‘q',
     pickedUp: 'Olib ketildi',
     pickedUpAll: 'Hammasini olib ketdim',
@@ -2867,13 +2870,15 @@ export const uz = {
     all: 'Buyurtma to‘liq tayyor',
     view: 'Ko‘rish',
     close: 'Yopish',
-    notifications: 'Tayyor taom haqida xabar olish uchun bildirishnomalarga ruxsat bering.',
+    notifications:
+      'Tayyor taom haqida xabar olish uchun bildirishnomalarga ruxsat bering.',
     allow: 'Ruxsat berish',
   },
   kitchenPrint: {
     title: 'Oshxona chiptalari',
     reprint: 'Qayta chop etish',
-    reprintAsk: 'Butun buyurtma oshxonaga qayta chop etilsinmi? Chiptada «QAYTA CHOP ETILDI» deb yoziladi.',
+    reprintAsk:
+      'Butun buyurtma oshxonaga qayta chop etilsinmi? Chiptada «QAYTA CHOP ETILDI» deb yoziladi.',
     reprinted: 'Qayta chop etishga yuborildi',
     none: 'Hali chipta yo‘q',
     PENDING: 'Navbatda',
@@ -2993,6 +2998,77 @@ export const uz = {
     failed:
       'Kompyuter nomini o‘zgartirib bo‘lmadi (ruxsat berilmadi yoki xato).',
     rejected: 'So‘rov rad etildi.',
+  },
+  loginDevices: {
+    nav: 'Kirish qurilmalari',
+    title: 'Kirish qurilmalari',
+    subtitle:
+      'Xodimlar login va parol bilan qaysi kompyuter va telefonlardan kira olishini shu yerda tasdiqlaysiz. Tasdiqlangan qurilmadan qayta so‘ralmaydi.',
+    pendingTitle: 'Tasdiq kutayotgan so‘rovlar',
+    approvedTitle: 'Tasdiqlangan qurilmalar',
+    otherTitle: 'Rad etilgan, bekor qilingan va muddati tugaganlar',
+    noPending: 'Hozircha yangi so‘rov yo‘q.',
+    noApproved: 'Tasdiqlangan qurilma yo‘q.',
+    employee: 'Xodim',
+    device: 'Qurilma',
+    ip: 'IP manzil',
+    requested: 'So‘ralgan vaqt',
+    expires: 'Javob muddati',
+    lastUsed: 'Oxirgi kirish',
+    approvedAt: 'Tasdiqlangan',
+    sessions: 'Ochiq seanslar',
+    approve: 'Tasdiqlash',
+    reject: 'Rad etish',
+    rename: 'Nomini o‘zgartirish',
+    revoke: 'Ruxsatni bekor qilish',
+    endSessions: 'Seanslarni yakunlash',
+    forget: 'Qayta so‘rashga ruxsat',
+    thisDevice: 'shu qurilma',
+    approved: 'Qurilma tasdiqlandi. Xodim endi kira oladi.',
+    rejected: 'So‘rov rad etildi.',
+    revoked: 'Ruxsat bekor qilindi, qurilmadagi seanslar yakunlandi.',
+    sessionsEnded: 'Seanslar yakunlandi: {count}.',
+    renamed: 'Nomi saqlandi.',
+    forgotten: 'Rad etish olib tashlandi: keyingi kirishda yana so‘raladi.',
+    confirmReject: '“{device}” ({employee}) qurilmasidan kirish rad etilsinmi?',
+    confirmRevoke:
+      '“{device}” ({employee}) qurilmasining ruxsati bekor qilinsinmi? Undagi barcha seanslar yakunlanadi va keyingi kirish yana tasdiq talab qiladi.',
+    confirmEnd: '“{device}” qurilmasidagi barcha seanslar yakunlansinmi?',
+    renameTitle: 'Qurilma nomi',
+    nameLabel: 'Nomi',
+    save: 'Saqlash',
+    ttlLabel: 'So‘rovga javob berish muddati (daqiqa)',
+    ttlHint:
+      '5 dan 1440 gacha. Muddat o‘tsa, xodim qayta kirib yangi so‘rov yuboradi.',
+    ttlSaved: 'Muddat saqlandi.',
+    via: {
+      owner: 'Owner tasdiqladi',
+      terminal: 'Tasdiqlangan terminal',
+      server_console: 'Server kompyuterining o‘zi',
+      first_owner_device: 'Egasining birinchi qurilmasi',
+    } as Record<string, string>,
+    status: {
+      PENDING: 'Kutmoqda',
+      APPROVED: 'Tasdiqlangan',
+      REJECTED: 'Rad etilgan',
+      REVOKED: 'Bekor qilingan',
+      EXPIRED: 'Muddati tugagan',
+    } as Record<string, string>,
+    banner:
+      'Yangi qurilmadan kirish so‘rovlari: {count} ta. Tasdiqlash yoki rad etish uchun oching.',
+    open: 'Ochish',
+    recovery:
+      'Restoran egasi telefonini yoki kompyuterini yo‘qotsa: server (kassa) kompyuterida yoki tasdiqlangan terminalda o‘z hisobi bilan kirib shu sahifada tasdiqlaydi. Parol esdan chiqqan bo‘lsa — dastur sotuvchisining qo‘llab-quvvatlash xizmati orqali odatdagi parol tiklash tartibi.',
+    waitingTitle: 'Restoran egasining tasdig‘i kutilmoqda',
+    waitingText:
+      'Bu qurilmadan ({device}) birinchi marta kiryapsiz. Restoran egasi (Owner) so‘rovni ko‘rib, tasdiqlashi kerak. Tasdiqlangach kirish o‘zi davom etadi — oynani yopmang.',
+    waitingUntil: 'So‘rov {time} gacha amal qiladi.',
+    waitingCancel: 'Bekor qilish',
+    approvedNow: 'Tasdiqlandi! Kirilmoqda…',
+    rejectedNow:
+      'Restoran egasi bu qurilmadan kirishni rad etdi. Boshqa qurilmadan kiring yoki restoran egasiga murojaat qiling.',
+    expiredNow:
+      'So‘rov muddati tugadi, javob berilmadi. Qayta kirib yangi so‘rov yuboring.',
   },
   combos: {
     tab: 'Setlar',
@@ -3352,7 +3428,8 @@ export const uz = {
     hint: 'Restoran ma’lumotlari (buyurtmalar, ombor, Bozorlik, xodimlar, sozlamalar) Kassa serverida va markaziy serverda bir xil saqlanadi. Admin Kassa kompyuteri o‘chiq bo‘lsa ham markaz orqali ishlaydi. Internet uzilsa Kassa ishlayveradi, o‘zgarishlar navbatda turadi va internet qaytganda yuboriladi.',
     notAttached: 'Bu restoran hali markaz bilan sinxronlanmagan.',
     attach: 'Markaz bilan sinxronlashni yoqish',
-    confirm: 'Restoranning barcha ma’lumotlari markaziy serverga nusxalanadi va bundan keyin ikki tomonda bir xil yuritiladi. Davom etilsinmi?',
+    confirm:
+      'Restoranning barcha ma’lumotlari markaziy serverga nusxalanadi va bundan keyin ikki tomonda bir xil yuritiladi. Davom etilsinmi?',
     attached: 'Sinxronlash yoqildi. Birinchi nusxa yuborilmoqda.',
     ok: 'Sinxron',
     pending: 'Navbatda: {n} ta o‘zgarish',
@@ -3361,7 +3438,8 @@ export const uz = {
     roleHub: 'Bu — markaziy server',
     lastSync: 'Oxirgi sinxronlash',
     never: 'hali bo‘lmagan',
-    conflicts: 'Qo‘llab bo‘lmagan o‘zgarishlar: {n}; kutilayotgan: {p}. Odatda ikki tomonda bir xil nom bilan yaratilgan yozuv — birini o‘zgartiring.',
+    conflicts:
+      'Qo‘llab bo‘lmagan o‘zgarishlar: {n}; kutilayotgan: {p}. Odatda ikki tomonda bir xil nom bilan yaratilgan yozuv — birini o‘zgartiring.',
   },
   offsite: {
     title: 'Zaxira nusxani boshqa joyga (avtomatik)',

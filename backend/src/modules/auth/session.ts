@@ -143,6 +143,8 @@ export async function createSession(
     mfaVerified: boolean;
     branchId: string | null;
     deviceId: string | null;
+    // Password sign-in: the approved computer or phone (login_devices).
+    loginDeviceId?: string | null;
     // Panel of that device (kitchen screens and TV displays stay signed in longer).
     devicePanel?: string | null;
     req: Request;
@@ -164,6 +166,7 @@ export async function createSession(
         input.authMethod === 'PASSWORD' && input.mfaVerified ? now : null,
       branchId: input.branchId,
       deviceId: input.deviceId,
+      loginDeviceId: input.loginDeviceId ?? null,
       idleExpiresAt: new Date(now.getTime() + idleMs),
       expiresAt: new Date(now.getTime() + policy.absoluteMs),
       ipAddress: input.req.ip ?? null,

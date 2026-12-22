@@ -15,6 +15,8 @@ export const notificationEvents = [
   'report.auto',
   'order.online',
   'incident',
+  // Sign-in from a new computer or phone waiting for the restaurant Owner.
+  'device.approval',
 ] as const;
 export type NotificationEvent = (typeof notificationEvents)[number] | 'test';
 
@@ -22,6 +24,7 @@ export type NotificationEvent = (typeof notificationEvents)[number] | 'test';
 export const staffEvents: readonly NotificationEvent[] = [
   'attendance.in',
   'attendance.out',
+  'device.approval',
 ];
 
 // Default Uzbek templates; {{name}} placeholders are replaced with plain values.
@@ -49,6 +52,8 @@ export const defaultTemplates: Record<NotificationEvent, string> = {
     '🛎 Yangi onlayn buyurtma #{{number}}\nFilial: {{branch}}\nSumma: {{total}}\nTasdiqlashni kutmoqda.\n🕒 {{time}}',
   incident:
     '⚠️ Hodisa ({{severity}}): {{title}}\nFilial: {{branch}}\n{{description}}\n🕒 {{time}}',
+  'device.approval':
+    '🔐 Yangi qurilmadan kirish so‘rovi\nRestoran: {{restaurant}}\nXodim: {{employee}} ({{username}})\nQurilma: {{device}}\nIP manzil: {{ip}}\nJavob berish muddati: {{expires}}\nTasdiqlash yoki rad etish: FastFood → Kirish qurilmalari (faqat restoran egasi).\n🕒 {{time}}',
   test: '✅ Sinov xabari. Fast Food bildirishnomalari shu chatga keladi.\n🕒 {{time}}',
 };
 

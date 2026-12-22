@@ -32,6 +32,7 @@ import { CustomersPage } from './pages/CustomersPage';
 import { DeliveryPage } from './pages/DeliveryPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { DevicesPage } from './pages/DevicesPage';
+import { LoginDevicesPage } from './pages/LoginDevicesPage';
 import { FinancePage } from './pages/FinancePage';
 import { FloorPage } from './pages/FloorPage';
 import { InventoryPage } from './pages/InventoryPage';
@@ -643,6 +644,18 @@ const router = createBrowserRouter([
         element: (
           <Guard allow={(me) => me.tenantKind === 'BUSINESS'}>
             <BranchesPage />
+          </Guard>
+        ),
+      },
+      {
+        path: '/kirish-qurilmalari',
+        element: (
+          <Guard
+            allow={(me) =>
+              me.tenantKind === 'BUSINESS' && me.roleKeys.includes('owner')
+            }
+          >
+            <LoginDevicesPage />
           </Guard>
         ),
       },

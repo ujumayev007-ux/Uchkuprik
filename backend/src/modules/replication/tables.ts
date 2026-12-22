@@ -13,6 +13,8 @@ import type { Db, Tx } from '../../db.js';
 export const EXCLUDED_TABLES = new Set([
   'devices',
   'sessions',
+  // Computers and phones approved for password sign-in on this server.
+  'login_devices',
   'print_jobs',
   'notification_jobs',
   'webhook_deliveries',

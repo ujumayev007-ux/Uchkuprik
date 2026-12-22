@@ -29,6 +29,7 @@ const lan = require('./lan.cjs');
 const move = require('./move.cjs');
 const registerPrinters = require('./printers.cjs');
 const foreignKeys = require('./foreign-keys.cjs');
+const upgrade = require('./upgrade-backup.cjs');
 
 const RES = app.isPackaged
   ? process.resourcesPath
@@ -381,35 +382,250 @@ function migrationNames() {
     .sort();
 }
 
-/**
- * Before this version applies new migrations, keep a full copy of the database
- * (taken while PostgreSQL is stopped). The last five copies are kept.
- */
-async function backupIfUpgrading() {
-  const stateFile = path.join(DATA, 'applied-migrations.json');
-  // A damaged list (power cut) is moved aside; the list is rebuilt after migrating.
-  const read = safeJson.readJson(stateFile, [], (file, moved) =>
+/** Progress shown on the start screen while upgrading (Uzbek). */
+function progress(text) {
+  log(`progress: ${text}`);
+  try {
+    void win?.webContents
+      .executeJavaScript(
+        `(function(){var e=document.getElementById('status');if(e)e.textContent=${JSON.stringify(text)};})()`,
+      )
+      .catch(() => undefined);
+  } catch {
+    /* The start screen is cosmetic. */
+  }
+}
+
+const UPGRADE_STATE = () => path.join(DATA, 'upgrade-state.json');
+const readUpgradeState = () =>
+  safeJson.readJson(UPGRADE_STATE(), null, (file, moved) =>
     log(`damaged file moved aside: ${file} -> ${moved}`),
   );
-  const applied = Array.isArray(read) ? read : [];
-  const pending = migrationNames().filter((name) => !applied.includes(name));
-  if (pending.length === 0 || applied.length === 0) return;
-  await stopPostgres();
-  const target = path.join(
-    BACKUPS,
-    `${new Date().toISOString().replace(/[:.]/g, '-')}-before-${VERSION}`,
+const writeUpgradeState = (state) =>
+  safeJson.writeJson(UPGRADE_STATE(), JSON.stringify(state, null, 2));
+
+/** Opens a copied database folder with a temporary PostgreSQL and counts every table. */
+async function openCopy(pgdata, password) {
+  const port = PG_PORT + 17;
+  // A copied cluster must never start with the live server's settings file lock.
+  fs.rmSync(path.join(pgdata, 'postmaster.pid'), { force: true });
+  // Like startPostgres: wait for pg_ctl's exit code only (the server keeps its handles).
+  await new Promise((resolve, reject) => {
+    const child = spawn(
+      path.join(PGBIN, 'pg_ctl.exe'),
+      [
+        '-D',
+        pgdata,
+        '-l',
+        path.join(LOGS, 'postgres-upgrade-check.log'),
+        '-w',
+        '-t',
+        '120',
+        '-o',
+        `-p ${port} -c listen_addresses=127.0.0.1`,
+        'start',
+      ],
+      { windowsHide: true, stdio: 'ignore' },
+    );
+    child.on('error', reject);
+    child.on('exit', (code) =>
+      code === 0
+        ? resolve()
+        : reject(new Error(`Zaxira nusxadagi baza ochilmadi (kod ${code})`)),
+    );
+  });
+  const { Client } = require('pg');
+  const client = new Client({
+    host: '127.0.0.1',
+    port,
+    user: 'fastfood',
+    password,
+    database: 'fastfood',
+  });
+  try {
+    await client.connect();
+    return await upgrade.tableCounts(client);
+  } finally {
+    await client.end().catch(() => undefined);
+    await run(path.join(PGBIN, 'pg_ctl.exe'), [
+      '-D',
+      pgdata,
+      '-m',
+      'fast',
+      '-w',
+      'stop',
+    ]).catch(() => undefined);
+  }
+}
+
+/**
+ * Before a new version changes an existing database: a full, verified copy of the data
+ * folder (database, sealed keys, settings) under D:\FastFood\backups (or the data
+ * folder's backups when there is no D: drive). Nothing is migrated without it. A retry
+ * after a failed start reuses the copy already verified for this version.
+ */
+/** Migrations of this version not yet applied to the data folder's database. */
+function pendingMigrationNames() {
+  const read = safeJson.readJson(
+    path.join(DATA, 'applied-migrations.json'),
+    [],
+    (file, moved) => log(`damaged file moved aside: ${file} -> ${moved}`),
   );
-  log(`backup ${target}`);
-  fs.mkdirSync(BACKUPS, { recursive: true });
-  fs.cpSync(PGDATA, target, { recursive: true });
-  // Only these copies count (the daily backups in the same folder have their own limit,
-  // and sort after them: counting them would delete the copy just taken).
-  const all = fs
-    .readdirSync(BACKUPS)
-    .filter((name) => name.includes('-before-'))
-    .sort();
-  for (const old of all.slice(0, Math.max(0, all.length - 5)))
-    fs.rmSync(path.join(BACKUPS, old), { recursive: true, force: true });
+  const applied = Array.isArray(read) ? read : [];
+  return migrationNames().filter((name) => !applied.includes(name));
+}
+
+/**
+ * Data already upgraded by a NEWER version must not be opened by this older one (its
+ * code does not know the newer tables). Going back means restoring the backup.
+ */
+function refuseNewerData() {
+  const last = safeJson.readJson(
+    path.join(DATA, 'last-version.json'),
+    {},
+    () => undefined,
+  );
+  if (
+    last &&
+    last.version &&
+    upgrade.compareVersions(last.version, VERSION) > 0
+  )
+    throw new Error(
+      `Ma’lumotlar yangiroq versiya (${last.version}) bilan yangilangan, bu esa ${VERSION}. FastFood Server ${last.version} ni oching. Avvalgi holatga qaytish kerak bo‘lsa: zaxira papkasidagi TIKLASH.txt (D:\\FastFood\\backups yoki ma’lumotlar papkasidagi backups).`,
+    );
+}
+
+async function backupIfUpgrading(password, existedBefore) {
+  if (!existedBefore) return null;
+  const pending = pendingMigrationNames();
+  const last = safeJson.readJson(
+    path.join(DATA, 'last-version.json'),
+    {},
+    () => undefined,
+  );
+  const from =
+    (last && last.version) ||
+    upgrade.versionFromLog(logFile, VERSION) ||
+    'oldingi';
+  if (pending.length === 0 && from === VERSION) return null;
+  const state = readUpgradeState();
+  if (
+    state &&
+    state.to === VERSION &&
+    state.backupDir &&
+    state.status !== 'done' &&
+    fs.existsSync(path.join(state.backupDir, 'SHA256SUMS.txt'))
+  ) {
+    progress('Oldingi urinishdagi tekshirilgan zaxira nusxa ishlatiladi…');
+    const problems = upgrade.checkManifest(state.backupDir);
+    if (problems.length === 0) {
+      log(`upgrade: reusing verified backup ${state.backupDir}`);
+      return state;
+    }
+    log(
+      `upgrade: earlier backup damaged (${problems.slice(0, 3).join('; ')}), taking a new one`,
+    );
+  }
+  await stopPostgres();
+  progress('Yangilashdan oldin ma’lumotlar zaxira nusxasi olinmoqda…');
+  const needed = upgrade.folderSize(DATA);
+  const root = upgrade.chooseRoot(DATA, needed);
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const target = path.join(
+    root,
+    `upgrade-${String(from).replace(/[^0-9A-Za-z.]/g, '')}-to-${VERSION}-${stamp}`,
+  );
+  log(`upgrade backup ${from} -> ${VERSION}: ${target} (${needed} bytes)`);
+  const copied = upgrade.copyAndVerify(DATA, target);
+  progress('Zaxira nusxa tekshirilmoqda (tiklab ko‘rish)…');
+  const counts = fs.existsSync(path.join(target, 'pgdata', 'PG_VERSION'))
+    ? await openCopy(path.join(target, 'pgdata'), password)
+    : {};
+  const files = upgrade.writeManifest(target);
+  fs.writeFileSync(
+    path.join(target, 'verify.json'),
+    JSON.stringify(
+      {
+        from,
+        to: VERSION,
+        createdAt: new Date().toISOString(),
+        dataDir: DATA,
+        files: copied.files,
+        bytes: copied.bytes,
+        pendingMigrations: pending,
+        tableCounts: counts,
+      },
+      null,
+      2,
+    ),
+  );
+  fs.writeFileSync(
+    path.join(target, 'TIKLASH.txt'),
+    upgrade.recoveryText(target, DATA, from, VERSION),
+  );
+  try {
+    fs.writeFileSync(
+      path.join(target, 'tiklash-yangilashdan-oldin.ps1'),
+      fs.readFileSync(path.join(__dirname, 'tiklash-yangilashdan-oldin.ps1')),
+    );
+  } catch (error) {
+    log(`upgrade: restore script not copied: ${error.message}`);
+  }
+  const next = {
+    from,
+    to: VERSION,
+    backupDir: target,
+    files,
+    counts,
+    status: 'backup-verified',
+    at: new Date().toISOString(),
+  };
+  writeUpgradeState(next);
+  for (const old of upgrade.prune(root)) log(`upgrade backup pruned: ${old}`);
+  log(
+    `upgrade backup verified: ${copied.files} files, ${Object.keys(counts).length} tables`,
+  );
+  return next;
+}
+
+/** After migrating: every table still holds at least the rows of the verified copy. */
+async function verifyUpgrade(state, password) {
+  if (!state) return;
+  const { Client } = require('pg');
+  const client = new Client({
+    host: '127.0.0.1',
+    port: PG_PORT,
+    user: 'fastfood',
+    password,
+    database: 'fastfood',
+  });
+  await client.connect();
+  let after;
+  try {
+    after = await upgrade.tableCounts(client);
+  } finally {
+    await client.end().catch(() => undefined);
+  }
+  const lost = upgrade.lostRows(state.counts || {}, after);
+  writeUpgradeState({
+    ...state,
+    status: lost.length ? 'rows-missing' : 'done',
+    verifiedAt: new Date().toISOString(),
+    lost,
+  });
+  if (lost.length) {
+    log(`upgrade: rows missing after migration: ${JSON.stringify(lost)}`);
+    dialog.showMessageBoxSync({
+      type: 'warning',
+      title: 'Yangilashdan keyingi tekshiruv',
+      message: 'Yangilashdan keyin ba’zi jadvallarda yozuvlar soni kamaydi.',
+      detail: `Zaxira nusxa saqlangan: ${state.backupDir}\n\nDasturdan foydalanishdan oldin qo‘llab-quvvatlash xizmatiga murojaat qiling. Tiklash tartibi: shu papkadagi TIKLASH.txt.`,
+    });
+  } else {
+    log(
+      `upgrade ${state.from} -> ${VERSION} verified: ${Object.keys(after).length} tables, no rows lost`,
+    );
+  }
 }
 
 /**
@@ -463,7 +679,9 @@ async function applyPendingRestore(password) {
     );
     await admin.query(`ALTER DATABASE fastfood RENAME TO "${kept}"`);
     try {
-      await admin.query(`ALTER DATABASE "${pending.database}" RENAME TO fastfood`);
+      await admin.query(
+        `ALTER DATABASE "${pending.database}" RENAME TO fastfood`,
+      );
     } catch (error) {
       await admin.query(`ALTER DATABASE "${kept}" RENAME TO fastfood`);
       throw error;
@@ -829,7 +1047,8 @@ async function enableNetwork() {
 }
 
 const FIREWALL_TEXT = {
-  missing: 'Tarmoq ruxsati: berilmagan — boshqa kompyuterlar va telefonlar bu serverga ulana olmaydi.',
+  missing:
+    'Tarmoq ruxsati: berilmagan — boshqa kompyuterlar va telefonlar bu serverga ulana olmaydi.',
   stale:
     'Tarmoq ruxsati: eski dastur (boshqa papka yoki versiya) uchun berilgan — bu server uchun yangilash kerak.',
   blocked:
@@ -1331,6 +1550,25 @@ async function boot() {
   });
 
   const live = `http://127.0.0.1:${APP_PORT}/api/health/live`;
+  // A server of an OLDER version still answering (it did not apply this version's
+  // migrations): wait until it is closed instead of showing the old one.
+  while ((await ping(live)) && pendingMigrationNames().length > 0) {
+    log('older server still running; asking to close it');
+    const choice = dialog.showMessageBoxSync({
+      type: 'warning',
+      buttons: ['Qayta tekshirish', 'Chiqish'],
+      defaultId: 0,
+      cancelId: 1,
+      title: 'Avvalgi versiya ishlayapti',
+      message: 'FastFood Server’ning avvalgi versiyasi hali ishlayapti.',
+      detail: `Yangi versiya (${VERSION}) ma’lumotlarni yangilashi uchun avvalgisini yoping (FastFood belgisi → «Chiqish»), so‘ng «Qayta tekshirish» tugmasini bosing.\n\nMa’lumotlaringiz o‘zgartirilmagan.`,
+    });
+    if (choice !== 0) {
+      quitting = true;
+      app.quit();
+      return;
+    }
+  }
   // Another FastFood version already serves this computer: use it, never a second database.
   if (await ping(live)) {
     log('server already running; attaching');
@@ -1339,14 +1577,50 @@ async function boot() {
     void askNetworkPermission();
     return;
   }
+  refuseNewerData();
   const keys = secrets();
   // A device key brought by a move package is sealed at once (never left in plain form).
   if (fs.existsSync(path.join(DATA, 'device-key.pem'))) deviceKey();
+  const existedBefore = fs.existsSync(path.join(PGDATA, 'PG_VERSION'));
   await initDatabase(keys.dbPassword);
-  await backupIfUpgrading();
+  let upgradeState = null;
+  for (;;) {
+    try {
+      upgradeState = await backupIfUpgrading(keys.dbPassword, existedBefore);
+      break;
+    } catch (error) {
+      log(`upgrade backup FAILED: ${error.stack || error.message}`);
+      const choice = dialog.showMessageBoxSync({
+        type: 'error',
+        buttons: ['Qayta urinish', 'Chiqish'],
+        defaultId: 0,
+        cancelId: 1,
+        title: 'Zaxira nusxa olinmadi',
+        message:
+          'Yangilashdan oldin ma’lumotlarning zaxira nusxasini olib bo‘lmadi.',
+        detail: `${error.message}\n\nMa’lumotlaringiz o‘zgartirilmadi: yangilash zaxira nusxasiz boshlanmaydi. Diskda joy borligini tekshirib, qayta urinib ko‘ring. Kerak bo‘lsa avvalgi versiyani qayta o‘rnatishingiz mumkin.`,
+      });
+      if (choice !== 0) {
+        quitting = true;
+        app.exit(1);
+        return;
+      }
+    }
+  }
   await startPostgres();
   await applyPendingRestore(keys.dbPassword);
+  if (upgradeState) progress('Ma’lumotlar bazasi yangilanmoqda (migratsiya)…');
   await migrate(keys.dbPassword);
+  if (upgradeState) {
+    progress('Yangilangan ma’lumotlar tekshirilmoqda…');
+    await verifyUpgrade(upgradeState, keys.dbPassword).catch((error) =>
+      log(`upgrade verify failed: ${error.message}`),
+    );
+  }
+  safeJson.writeJson(
+    path.join(DATA, 'last-version.json'),
+    JSON.stringify({ version: VERSION, at: new Date().toISOString() }),
+  );
   await ensureVendorLicense(keys);
   startServer(keys);
   if (isVendorComputer()) {
@@ -1381,20 +1655,68 @@ async function boot() {
   void askNetworkPermission();
 }
 
-if (!app.requestSingleInstanceLock()) app.quit();
-else {
+function start() {
   // Opening FastFood again (desktop icon) shows the running server's window.
   app.on('second-instance', () => showWindow());
-  app.whenReady().then(() =>
-    boot().catch((error) => {
-      log(`boot failed: ${error.stack || error.message}`);
-      dialog.showErrorBox(
-        'FastFood ishga tushmadi',
-        `${error.message}\n\nJurnal: ${logFile}`,
-      );
+  boot().catch((error) => {
+    log(`boot failed: ${error.stack || error.message}`);
+    dialog.showErrorBox(
+      'FastFood ishga tushmadi',
+      `${error.message}\n\nJurnal: ${logFile}`,
+    );
+    app.quit();
+  });
+}
+
+/**
+ * Every version installs side by side and they share one profile, so an OLDER version
+ * still running holds the single-instance lock: this (new) version would only bring
+ * the old window to the front and the upgrade would never run. Ask to close it.
+ */
+function waitForOlderInstance() {
+  const running = lastRunVersion();
+  for (;;) {
+    const choice = dialog.showMessageBoxSync({
+      type: 'warning',
+      buttons: ['Qayta tekshirish', 'Chiqish'],
+      defaultId: 0,
+      cancelId: 1,
+      title: 'Avvalgi versiya ishlayapti',
+      message: `FastFood Server’ning avvalgi versiyasi${running ? ` (${running})` : ''} hali ishlayapti.`,
+      detail: `Yangi versiya (${VERSION}) ma’lumotlarni yangilashi uchun avvalgisini yoping: ekranning pastki o‘ng burchagidagi FastFood belgisini o‘ng tugma bilan bosing → «Chiqish». So‘ng «Qayta tekshirish» tugmasini bosing.\n\nMa’lumotlaringiz o‘zgartirilmagan.`,
+    });
+    if (choice !== 0) {
       app.quit();
-    }),
+      return;
+    }
+    if (app.requestSingleInstanceLock()) {
+      log('older instance closed; starting');
+      start();
+      return;
+    }
+  }
+}
+
+/**
+ * The version that wrote last to this data folder's log (the running one), else the
+ * one recorded in last-version.json; null when unknown.
+ */
+function lastRunVersion() {
+  const last = safeJson.readJson(
+    path.join(DATA, 'last-version.json'),
+    {},
+    () => undefined,
   );
+  return upgrade.versionFromLog(logFile) || (last && last.version) || null;
+}
+
+if (!app.requestSingleInstanceLock()) {
+  const running = lastRunVersion();
+  // The same (or a newer) version is running: it shows its window, as before.
+  if (!running || upgrade.compareVersions(running, VERSION) >= 0) app.quit();
+  else app.whenReady().then(waitForOlderInstance);
+} else {
+  app.whenReady().then(start);
 }
 
 let stopping = false;

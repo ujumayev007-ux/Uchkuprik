@@ -84,6 +84,7 @@ async function main(): Promise<void> {
     secureCookies: config.NODE_ENV === 'production',
     events,
     selfHosted: config.SELF_HOSTED,
+    loginApproval: config.LOGIN_DEVICE_APPROVAL,
     hostRenameAgent: config.HOST_RENAME_AGENT,
     databaseUrl: config.DATABASE_URL,
     ...(config.INSTALL_ID ? { installId: config.INSTALL_ID } : {}),

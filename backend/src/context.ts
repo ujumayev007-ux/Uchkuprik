@@ -25,6 +25,9 @@ export type Services = {
   webhookSender?: WebhookSender;
   // Desktop/self-hosted install: no SaaS subscriptions or billing.
   selfHosted?: boolean;
+  // Password sign-in from a computer or phone the restaurant Owner has not approved
+  // waits for the Owner (on in every server; tests switch it on where they test it).
+  loginApproval?: boolean;
   // Identity of this desktop install (licences are bound to it) and first install time.
   installId?: string;
   installedAt?: Date;

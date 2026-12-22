@@ -68,6 +68,38 @@ export async function reconcileTerminals(
         [kept],
       )
     ).rowCount ?? 0;
+  // Sign-in devices approved by the Owner are today's too (approvals and revocations
+  // made since the backup stay as they are; nothing becomes approved by a restore).
+  const hasLoginDevices = (
+    await check.query(
+      "SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'login_devices'",
+    )
+  ).rowCount;
+  const liveHasLoginDevices = (
+    await live.query(
+      "SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'login_devices'",
+    )
+  ).rowCount;
+  if (hasLoginDevices) {
+    await check.query('DELETE FROM login_devices');
+    if (liveHasLoginDevices)
+      await check.query(
+        `INSERT INTO login_devices
+         SELECT (json_populate_record(NULL::login_devices, r)).*
+           FROM json_array_elements($1::json) AS r
+          WHERE EXISTS (SELECT 1 FROM users u
+                         WHERE u.id = (r->>'userId')::uuid AND u."tenantId" = (r->>'tenantId')::uuid)`,
+        [
+          JSON.stringify(
+            (
+              await live.query<{ r: unknown }>(
+                'SELECT row_to_json(t) AS r FROM login_devices t',
+              )
+            ).rows.map((row) => row.r),
+          ),
+        ],
+      );
+  }
   await check.query('DELETE FROM sessions');
   const sessions = (
     await live.query<{

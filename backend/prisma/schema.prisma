@@ -43,17 +43,19 @@ enum DeviceStatus {
 }
 
 model Tenant {
-  id                  String       @id @default(uuid(7)) @db.Uuid
-  slug                String       @unique
-  name                String
-  kind                TenantKind   @default(BUSINESS)
-  status              TenantStatus @default(ACTIVE)
+  id                      String       @id @default(uuid(7)) @db.Uuid
+  slug                    String       @unique
+  name                    String
+  kind                    TenantKind   @default(BUSINESS)
+  status                  TenantStatus @default(ACTIVE)
   // Security policy: when true every user with a privileged role must use MFA.
-  requireMfaForAdmins Boolean      @default(false)
-  createdAt           DateTime     @default(now())
-  updatedAt           DateTime     @updatedAt
+  requireMfaForAdmins     Boolean      @default(false)
+  // Sign-in from a new computer or phone: how long the restaurant Owner has to answer.
+  loginApprovalTtlMinutes Int          @default(30)
+  createdAt               DateTime     @default(now())
+  updatedAt               DateTime     @updatedAt
   // Set when the owner closes the account (data kept for the retention period).
-  closedAt            DateTime?
+  closedAt                DateTime?
 
   subscription   Subscription?
   brands         Brand[]
@@ -147,10 +149,11 @@ model User {
   updatedAt          DateTime   @updatedAt
   deletedAt          DateTime?
 
-  tenant   Tenant       @relation(fields: [tenantId], references: [id], onDelete: Restrict)
-  roles    UserRole[]
-  branches UserBranch[]
-  sessions Session[]
+  tenant       Tenant        @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  roles        UserRole[]
+  branches     UserBranch[]
+  sessions     Session[]
+  loginDevices LoginDevice[]
 
   @@unique([tenantId, username])
   @@unique([tenantId, id])
@@ -259,6 +262,8 @@ model Session {
   revokeReason  String?
   ipAddress     String?
   userAgent     String?
+  // Password sign-in: the approved computer or phone it was opened on (login_devices).
+  loginDeviceId String?    @db.Uuid
 
   tenant Tenant  @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   user   User    @relation(fields: [tenantId, userId], references: [tenantId, id], onDelete: Cascade)
@@ -267,7 +272,58 @@ model Session {
 
   @@index([userId, revokedAt])
   @@index([tenantId, createdAt])
+  @@index([loginDeviceId])
   @@map("sessions")
+}
+
+enum LoginDeviceStatus {
+  // Waiting for the restaurant Owner (expiresAt).
+  PENDING
+  APPROVED
+  REJECTED
+  // Approved earlier, taken back by the Owner: a new sign-in asks again.
+  REVOKED
+  // Nobody answered in time: a new sign-in asks again.
+  EXPIRED
+}
+
+/**
+ * A computer or phone on which a user signs in with username and password. Each one
+ * needs the restaurant Owner's approval once; the browser keeps a random key in an
+ * httpOnly cookie and only its hash is stored here. Per server (not replicated).
+ */
+model LoginDevice {
+  id           String            @id @default(uuid(7)) @db.Uuid
+  tenantId     String            @db.Uuid
+  userId       String            @db.Uuid
+  keyHash      String
+  name         String
+  // DESKTOP, PHONE, TABLET or BROWSER (from the user agent).
+  kind         String            @default("BROWSER")
+  userAgent    String?
+  firstIp      String?
+  lastIp       String?
+  status       LoginDeviceStatus @default(PENDING)
+  // Changes with every new request: an answer to an older request does nothing.
+  requestNonce String?           @db.Uuid
+  requestedAt  DateTime?
+  expiresAt    DateTime?
+  requestCount Int               @default(0)
+  decidedAt    DateTime?
+  decidedById  String?           @db.Uuid
+  approvedAt   DateTime?
+  // owner, terminal (a registered terminal), server_console, first_owner_device.
+  approvedVia  String?
+  lastUsedAt   DateTime?
+  revokedAt    DateTime?
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+
+  user User @relation(fields: [tenantId, userId], references: [tenantId, id], onDelete: Cascade)
+
+  @@unique([userId, keyHash])
+  @@index([tenantId, status])
+  @@map("login_devices")
 }
 
 // Append-only. A database trigger rejects UPDATE and DELETE (see migration).

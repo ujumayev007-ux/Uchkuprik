@@ -1,0 +1,124 @@
+FASTFOOD 1.18.0 — YANGI QURILMALARNI RESTORAN EGASI TASDIQLAYDI
+==============================================================
+
+Versiyalar
+----------
+- FastFood Server (kassa kompyuteri): 1.18.0   (avvalgisi: 1.17.0; restoranlarda 1.15.x va 1.16.2 ishlamoqda)
+- FastFood Terminal (boshqa kompyuterlar): 1.18.0
+- Android: Ofitsiant, Oshxona, TV — 1.18.0 (ular sahifani serverdan oladi; yangilash shart emas)
+- Markaziy server (fastfood.azum.uz): yangilangan, xuddi shu kod.
+
+1. NIMA YANGI: BIR HISOB — BIR NECHTA QURILMA, OWNER TASDIG‘I BILAN
+------------------------------------------------------------------
+- Xodim bir xil login va parol bilan bir nechta kompyuter va telefondan kira oladi.
+  Bir qurilmada ochiq turgani boshqasini to‘sib qo‘ymaydi.
+- Login va parol YANGI qurilmada (bu hisob uchun hali tasdiqlanmagan) kiritilganda:
+  * kirish darhol berilmaydi, "Restoran egasining tasdig‘i kutilmoqda" oynasi chiqadi;
+  * restoran egasiga (Owner rolidagi foydalanuvchi) so‘rov boradi:
+    - dasturda "Kirish qurilmalari" sahifasi va yuqoridagi sariq ogohlantirish;
+    - Telegram (xodimlar haqidagi xabarlarni oladigan qabul qiluvchilarga avtomatik qo‘shildi);
+  * so‘rovda: restoran, xodim, qurilma turi va nomi, IP manzil, vaqt, javob muddati;
+  * egasi "Tasdiqlash" yoki "Rad etish"ni bosadi; xodimning ekrani o‘zi davom etadi
+    yoki rad etilgani haqida o‘zbekcha xabar chiqadi.
+- Tasdiqlangan qurilmadan keyingi kirishlarda qayta so‘ralmaydi. Qayta so‘raladi, agar:
+  egasi ruxsatni bekor qilsa yoki qurilma 180 kun ishlatilmasa.
+- Javob berilmagan so‘rov muddati tugaydi (standart 30 daqiqa; egasi 5–1440 daqiqa qilib
+  o‘zgartiradi). Bir qurilmadan qayta-qayta kirish bitta so‘rov hisoblanadi (takrorlanmaydi);
+  eski yoki takroriy javob hech narsani o‘zgartirmaydi.
+- "Kirish qurilmalari" sahifasida egasi: tasdiqlaydi/rad etadi, nomini o‘zgartiradi,
+  ruxsatni bekor qiladi, qurilmadagi ochiq seanslarni yakunlaydi, rad etilganiga qayta
+  so‘rash imkonini beradi, javob muddatini sozlaydi.
+- Tasdiqlash va ruxsatni bekor qilish uchun egasidan parol qayta so‘raladi (5 daqiqa ichida
+  kiritilgan bo‘lmasa).
+- Har bir so‘rov, tasdiq, rad, muddati tugashi, bekor qilish audit jurnaliga yoziladi.
+  Parol va qurilma kaliti hech qayerda (xabar, jurnal) ko‘rsatilmaydi.
+- Har bir restoran egasi faqat o‘z restoranining qurilmalarini ko‘radi va tasdiqlaydi.
+
+So‘ramasdan tasdiqlanadigan holatlar (audit jurnalida "avtomatik" deb yoziladi):
+- Server (kassa) kompyuterining o‘zi — FastFood Server oynasi;
+- egasi allaqachon tasdiqlagan FastFood terminali (Kassa/Oshxona/Ofitsiant/TV ro‘yxatdan
+  o‘tgan qurilmasi);
+- restoran egalarining eng birinchi qurilmasi (uni tasdiqlaydigan boshqa odam yo‘q) —
+  faqat egalarning hech bir qurilmasi hali bironta ham tasdiqlanmagan bo‘lsa. Keyinchalik
+  egasi barcha qurilmalarini bekor qilsa ham bu qoida qayta ishlamaydi.
+PIN-kod bilan kirish (terminallarda) avvalgidek ishlaydi — o‘zgarmagan.
+
+Egasi telefonini yo‘qotsa yoki kira olmasa (tiklash yo‘li):
+- server (kassa) kompyuterida yoki tasdiqlangan terminalda o‘z hisobi bilan kiradi va
+  "Kirish qurilmalari"da yangi qurilmasini tasdiqlaydi, yo‘qolganini bekor qiladi;
+- parolni unutgan bo‘lsa — odatdagi parol tiklash tartibi (dastur sotuvchisining
+  qo‘llab-quvvatlash xizmati). Tasdiqlanmagan qurilmani kiritib yuboradigan aylanma yo‘l yo‘q.
+
+2. YANGILASH (1.16.2 VA BOSHQA ESKI VERSIYALARDAN) — O‘RNATILGAN JOYIDA
+--------------------------------------------------------------------
+Qo‘llab-quvvatlanadigan yo‘l: 1.15.x, 1.16.x, 1.17.0 -> 1.18.0 (1.16.2 dan sinab ko‘rilgan).
+Eski versiyani o‘chirmang: yangi o‘rnatuvchi uni joyida yangilaydi. Ma’lumotlar
+(%APPDATA%\FastFood-Data yoki ProgramData\FastFood-Data) o‘rnatish papkasidan tashqarida,
+ular o‘chirilmaydi va almashtirilmaydi.
+
+Yangilashdan OLDIN (tavsiya):
+- smenani yoping, oshxonadagi buyurtmalarni yakunlang;
+- terminallar va telefonlardan yuborilmagan buyurtmalar qolmaganini tekshiring.
+
+O‘rnatish:
+1. FastFood-Server-Setup-1.18.0.exe ni kassa kompyuterida ishga tushiring.
+2. Birinchi ishga tushishda dastur ekranda ko‘rsatadi:
+   "Yangilashdan oldin ma’lumotlar zaxira nusxasi olinmoqda…"
+   "Zaxira nusxa tekshirilmoqda (tiklab ko‘rish)…"
+   "Ma’lumotlar bazasi yangilanmoqda (migratsiya)…"
+   "Yangilangan ma’lumotlar tekshirilmoqda…"
+   Agar avvalgi versiya hali ishlab turgan bo‘lsa, "Avvalgi versiya ishlayapti" oynasi
+   chiqadi: pastki o‘ng burchakdagi FastFood belgisi -> "Chiqish", so‘ng "Qayta tekshirish".
+   (Yangilashni boshlashdan oldin eski versiyani shu tarzda yopib qo‘yish eng yaxshisi.)
+3. Boshqa kompyuterlarga FastFood-Terminal-Setup-1.18.0.exe (ixtiyoriy).
+4. Har bir versiya o‘z papkasiga o‘rnatiladi, ma’lumotlar papkasi esa umumiy. 1.18.0 bir
+   necha kun muammosiz ishlagach, "Sozlamalar -> Ilovalar"dan eski "FastFood Kassa 1.16.2"ni
+   o‘chirishingiz mumkin (ma’lumotlarga tegmaydi). O‘chirilmasa ham, uni qo‘lda ochmang.
+   1.18.0 ma’lumotlari yangiroq versiya bilan yangilangan bo‘lsa, 1.18.0 ochilmaydi va
+   sababini aytadi (eski versiya yangi ma’lumotni buzmasligi uchun).
+
+Zaxira nusxa qayerda:
+- D:\FastFood\backups\upgrade-<eski>-to-1.18.0-<vaqt>   (kompyuterda D: disk bo‘lsa)
+- aks holda: <ma’lumotlar papkasi>\backups\upgrade-...
+Ichida: butun ma’lumotlar papkasi (baza, shifrlangan kalitlar, sozlamalar), SHA256SUMS.txt,
+verify.json (har bir jadvaldagi yozuvlar soni), TIKLASH.txt (aniq buyruq bilan) va
+tiklash-yangilashdan-oldin.ps1 (tiklash skripti).
+Ma’lumotlar papkasi avtomatik aniqlanadi (o‘rnatilgan dastur qaysi papkadan foydalansa,
+o‘sha: odatda %APPDATA%\FastFood-Data). Eski ma’lumotlar o‘chirilmaydi.
+
+Avtomatik tekshiruvlar:
+- har bir fayl nusxadan keyin SHA-256 bilan solishtiriladi;
+- nusxadagi baza vaqtinchalik PostgreSQL bilan ochilib, barcha jadvallar sanaladi
+  (tiklash mumkinligi isboti). Shu bosqich o‘tmasa, migratsiya BOSHLANMAYDI —
+  "Qayta urinish / Chiqish" so‘raladi, ma’lumotlarga tegilmaydi;
+- har bir migratsiya alohida tranzaksiyada (xato bo‘lsa o‘sha qadam bekor qilinadi);
+  qayta ishga tushirilganda shu tekshirilgan nusxa qayta ishlatiladi (qayta urinish xavfsiz);
+- migratsiyadan keyin har bir jadvaldagi yozuvlar soni nusxadagidan kam emasligi
+  tekshiriladi; kamaygan bo‘lsa ogohlantirish chiqadi va nusxa saqlanib qoladi.
+Oxirgi 5 ta yangilash nusxasi saqlanadi.
+
+3. TIKLASH (YANGILASH MUVAFFAQIYATSIZ BO‘LSA)
+--------------------------------------------
+1. FastFood Server’ni to‘liq yoping (tray -> "Chiqish").
+2. Zaxira papkasidagi TIKLASH.txt dagi buyruqni PowerShell’da bajaring, ya’ni:
+   powershell -ExecutionPolicy Bypass -File "D:\FastFood\backups\upgrade-...\tiklash-yangilashdan-oldin.ps1" -Backup "D:\FastFood\backups\upgrade-..."
+   (skript shu reliz papkasida ham bor: 1-Server-Kassa-kompyuteri\tiklash-yangilashdan-oldin.ps1)
+   Skript nusxani SHA-256 bilan tekshiradi, joriy papkani "<papka>.failed-<vaqt>" nomi bilan
+   saqlab qo‘yadi (hech narsa o‘chirilmaydi) va nusxani joyiga qaytaradi.
+3. Avvalgi o‘rnatuvchini ishga tushiring (masalan FastFood-Server-Setup-1.16.2.exe) va oching.
+
+4. MUHIM ESLATMALAR
+-------------------
+- Yangilangandan keyin xodimlar telefon yoki boshqa kompyuterdan login/parol bilan birinchi
+  marta kirganda egasining tasdig‘i kerak bo‘ladi. Egasi birinchi kuni "Kirish qurilmalari"
+  sahifasini ochiq tutsin yoki Telegram xabarlarini kuzatsin.
+- Yangi terminalni ro‘yxatdan o‘tkazishda terminalda login/parol bilan kirilganda ham
+  so‘rov chiqadi: uni server (kassa) kompyuteridagi FastFood Server oynasida
+  "Kirish qurilmalari" sahifasidan tasdiqlang (server kompyuterining o‘zi so‘ralmaydi).
+  Allaqachon ro‘yxatdan o‘tgan terminallar va PIN bilan kirish o‘zgarmaydi.
+- Markaziy server manzili: https://fastfood.azum.uz (eski manzil ham ishlaydi).
+  Markaziy serverda ham shu qoida yoqilgan: brauzer orqali login/parol bilan kiradigan
+  xodimlar yangi qurilmada egasining tasdig‘ini kutadi. Egasining o‘zi birinchi kirishda
+  avtomatik tasdiqlanadi (agar uning hali bironta tasdiqlangan qurilmasi bo‘lmasa).
+- Kirish ilovasi oynasidagi "Bekor qilish" faqat kutishni to‘xtatadi; so‘rov egasida
+  muddati tugaguncha ko‘rinib turadi.

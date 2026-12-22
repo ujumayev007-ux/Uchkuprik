@@ -21,6 +21,8 @@ export function createTestContext(
   options: {
     control?: Services['control'];
     selfHosted?: boolean;
+    // Owner approval of new sign-in devices (production default; off in older suites).
+    loginApproval?: boolean;
     // A second server in one test (replication): its own database and server key.
     databaseUrl?: string | undefined;
     secretKey?: string;
@@ -38,6 +40,7 @@ export function createTestContext(
     secureCookies: false,
     ...(options.control ? { control: options.control } : {}),
     ...(options.selfHosted ? { selfHosted: true } : {}),
+    ...(options.loginApproval ? { loginApproval: true } : {}),
     now: () => new Date(Date.now() + clock.offsetMs),
     limits: {
       credentialsPerMinute: 10_000,

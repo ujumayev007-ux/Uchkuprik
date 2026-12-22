@@ -169,7 +169,9 @@ const system32 = join(process.env.SystemRoot || 'C:\\Windows', 'System32');
 for (const dll of ['vcruntime140.dll', 'vcruntime140_1.dll', 'msvcp140.dll']) {
   const from = join(system32, dll);
   if (!existsSync(from))
-    throw new Error(`${dll} missing on the build computer (install vc_redist.x64)`);
+    throw new Error(
+      `${dll} missing on the build computer (install vc_redist.x64)`,
+    );
   cpSync(from, join(stage, 'postgres', 'bin', dll));
 }
 
@@ -208,6 +210,8 @@ await build({
       'move.cjs',
       'printers.cjs',
       'foreign-keys.cjs',
+      'upgrade-backup.cjs',
+      'tiklash-yangilashdan-oldin.ps1',
       'loading.html',
       'package.json',
     ],

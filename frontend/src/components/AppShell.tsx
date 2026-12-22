@@ -43,6 +43,7 @@ import { ReauthDialog } from './ReauthDialog';
 import { CalculatorButton } from './Calculator';
 import { StaffShiftButton } from './StaffShiftButton';
 import { HostRenameBanner } from './HostRenameBanner';
+import { LoginDevicesBanner } from '../pages/LoginDevicesPage';
 import { useTheme, useToast } from './ui';
 
 export type Branch = {
@@ -293,6 +294,14 @@ export const navItems: NavItem[] = [
     label: t.nav.branches,
     icon: '⌂',
     visible: (me) => can(me, 'branches.view') || can(me, 'branches.manage'),
+  },
+  {
+    to: '/kirish-qurilmalari',
+    label: t.loginDevices.nav,
+    icon: '🔐',
+    // Only the restaurant Owner approves sign-ins from new computers and phones.
+    visible: (me) =>
+      me.tenantKind === 'BUSINESS' && me.roleKeys.includes('owner'),
   },
   {
     to: '/qurilmalar',
@@ -631,18 +640,20 @@ export function AppShell() {
           ? [{ ...item, label }]
           : [];
       })
-    : navItems.filter(
-        (item) =>
-          item.visible(me) &&
-          shellAllows(item.to, panelKind) &&
-          !hidden.includes(item.to) &&
-          !adminHidden.includes(item.to) &&
-          (item.to !== '/dizayn' || delegated),
-      ).map((item) =>
-        item.to === '/printerlar' && isFrontLine(me)
-          ? { ...item, label: t.nav.printerSettings }
-          : item,
-      );
+    : navItems
+        .filter(
+          (item) =>
+            item.visible(me) &&
+            shellAllows(item.to, panelKind) &&
+            !hidden.includes(item.to) &&
+            !adminHidden.includes(item.to) &&
+            (item.to !== '/dizayn' || delegated),
+        )
+        .map((item) =>
+          item.to === '/printerlar' && isFrontLine(me)
+            ? { ...item, label: t.nav.printerSettings }
+            : item,
+        );
   const menuDisabled = hidden.some(
     (path) =>
       location.pathname === path || location.pathname.startsWith(`${path}/`),
@@ -840,6 +851,11 @@ export function AppShell() {
           <AppUpdateBanner />
           <BillingBanner me={me} />
           <ControlBanner me={me} />
+          {me.tenantKind === 'BUSINESS' && me.roleKeys.includes('owner') && (
+            <LoginDevicesBanner
+              onOpen={() => navigate('/kirish-qurilmalari')}
+            />
+          )}
           {/* The Owner's Windows-name request waits for the Admin here. */}
           {me.tenantKind === 'BUSINESS' && can(me, 'settings.manage') && (
             <HostRenameBanner />

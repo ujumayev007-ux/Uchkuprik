@@ -14,6 +14,7 @@ import { verifyPin } from '../../lib/pin.js';
 import { generateTotpSecret, otpauthUri, verifyTotp } from '../../lib/totp.js';
 import { messages } from '../../messages.js';
 import { audit } from '../audit/audit.js';
+import { deviceKey, gateLogin, publicRequest } from './login-devices.js';
 import { permissionCatalog, type Permission } from './permissions.js';
 import {
   canAccessBranch,
@@ -199,7 +200,31 @@ export function authRouter(services: Services) {
             select: { id: true },
           })
         : null;
-    const { token, maxAgeMs } = await db.$transaction(async (tx) => {
+    // Computers and phones the restaurant Owner has not approved wait for the Owner.
+    const deviceGate =
+      services.loginApproval && user.tenant.kind === 'BUSINESS';
+    const key = deviceGate ? deviceKey(services, req, res) : null;
+    const outcome = await db.$transaction(async (tx) => {
+      const gate = key
+        ? await gateLogin(services, tx, req, key, user, now())
+        : null;
+      if (gate && gate.status !== 'approved') {
+        // The password was right: no lockout counting, but no session either.
+        await tx.user.update({
+          where: { id: user.id },
+          data: { failedLoginCount: 0, lockedUntil: null },
+        });
+        await audit(tx, req, {
+          tenantId: user.tenantId,
+          actorUserId: user.id,
+          action: 'auth.login',
+          outcome: 'DENIED',
+          entityType: 'login_device',
+          entityId: gate.device.id,
+          data: { reason: `device_${gate.status}` },
+        });
+        return { gate };
+      }
       await tx.user.update({
         where: { id: user.id },
         data: { failedLoginCount: 0, lockedUntil: null, lastLoginAt: now() },
@@ -211,6 +236,7 @@ export function authRouter(services: Services) {
         mfaVerified: !mfaPending,
         branchId: defaultBranch?.id ?? null,
         deviceId: null,
+        loginDeviceId: gate?.device.id ?? null,
         req,
       });
       await audit(tx, req, {
@@ -219,10 +245,30 @@ export function authRouter(services: Services) {
         action: 'auth.login',
         entityType: 'session',
         entityId: created.session.id,
-        data: { mfaPending },
+        data: {
+          mfaPending,
+          ...(gate ? { loginDeviceId: gate.device.id } : {}),
+        },
       });
-      return created;
+      return { created };
     });
+    if ('gate' in outcome && outcome.gate) {
+      const request = publicRequest(outcome.gate.device, now());
+      if (outcome.gate.status === 'rejected')
+        throw new AppError(
+          403,
+          'DEVICE_APPROVAL_REJECTED',
+          'loginDeviceRejected',
+          request,
+        );
+      throw new AppError(
+        403,
+        'DEVICE_APPROVAL_PENDING',
+        'loginDevicePending',
+        request,
+      );
+    }
+    const { token, maxAgeMs } = outcome.created!;
     setCookie(res, services, names.session, token, maxAgeMs);
     res.json({ mfaRequired: mfaPending });
   });

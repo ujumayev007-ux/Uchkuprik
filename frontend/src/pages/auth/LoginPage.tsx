@@ -1,14 +1,24 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { shellKind } from '../../lib/shell';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { meKey } from '../../auth/session';
 import { Button, FormError, TextField } from '../../components/ui';
 import { t } from '../../i18n';
-import { api, post } from '../../lib/api';
+import { api, ApiError, post } from '../../lib/api';
+import { formatDateTime } from '../../lib/format';
 import { AuthLayout } from './AuthLayout';
 
 const TENANT_KEY = 'ff-last-tenant';
+const POLL_MS = 4000;
+
+type DeviceRequest = {
+  requestId: string;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'EXPIRED' | 'REVOKED';
+  deviceName: string;
+  expiresAt: string | null;
+};
+const text = t.loginDevices;
 
 function rememberedTenant() {
   try {
@@ -45,6 +55,113 @@ export function LoginPage() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
+  // A computer or phone the restaurant Owner has not approved yet: wait for the answer.
+  const [waiting, setWaiting] = useState<DeviceRequest | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const resubmitting = useRef(false);
+
+  const signIn = useCallback(async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await post('/auth/login', { tenant, username, password });
+      setWaiting(null);
+      try {
+        localStorage.setItem(TENANT_KEY, tenant.trim().toLowerCase());
+      } catch {
+        /* Remembering the business code is a convenience only. */
+      }
+      await client.invalidateQueries({ queryKey: meKey });
+      navigate('/', { replace: true });
+    } catch (caught) {
+      if (
+        caught instanceof ApiError &&
+        caught.code === 'DEVICE_APPROVAL_PENDING'
+      ) {
+        // The password stays only in this screen's memory until the Owner answers.
+        setWaiting(caught.details as DeviceRequest);
+        setNotice(null);
+        return;
+      }
+      setWaiting(null);
+      setError(caught);
+      setPassword('');
+    } finally {
+      setBusy(false);
+      resubmitting.current = false;
+    }
+  }, [tenant, username, password, client, navigate]);
+
+  useEffect(() => {
+    if (!waiting) return;
+    let stopped = false;
+    const timer = window.setInterval(async () => {
+      try {
+        const state = await api<DeviceRequest>(
+          `/auth/login-device/status?requestId=${encodeURIComponent(waiting.requestId)}`,
+        );
+        if (stopped) return;
+        if (state.status === 'APPROVED' && !resubmitting.current) {
+          resubmitting.current = true;
+          setNotice(text.approvedNow);
+          void signIn();
+        } else if (state.status === 'REJECTED') {
+          setWaiting(null);
+          setPassword('');
+          setNotice(text.rejectedNow);
+        } else if (state.status === 'EXPIRED' || state.status === 'REVOKED') {
+          setWaiting(null);
+          setPassword('');
+          setNotice(text.expiredNow);
+        }
+      } catch {
+        /* Network hiccup: the next poll tries again. */
+      }
+    }, POLL_MS);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+    };
+  }, [waiting, signIn]);
+
+  if (waiting)
+    return (
+      <AuthLayout
+        title={text.waitingTitle}
+        subtitle={t.auth.subtitle}
+        tenant={tenant}
+      >
+        <div className="stack" role="status" aria-live="polite">
+          <p>{text.waitingText.replace('{device}', waiting.deviceName)}</p>
+          {waiting.expiresAt && (
+            <p className="muted">
+              {text.waitingUntil.replace(
+                '{time}',
+                formatDateTime(waiting.expiresAt),
+              )}
+            </p>
+          )}
+          {notice && <p className="form-success">{notice}</p>}
+          <Button
+            busy
+            aria-label={text.waitingTitle}
+            variant="secondary"
+            size="lg"
+          >
+            {text.waitingTitle}
+          </Button>
+          <Button
+            variant="ghost"
+            onClick={() => {
+              setWaiting(null);
+              setPassword('');
+            }}
+          >
+            {text.waitingCancel}
+          </Button>
+        </div>
+      </AuthLayout>
+    );
 
   return (
     <AuthLayout title={t.auth.title} subtitle={t.auth.subtitle} tenant={tenant}>
@@ -52,23 +169,7 @@ export function LoginPage() {
         className="stack"
         onSubmit={async (event) => {
           event.preventDefault();
-          setBusy(true);
-          setError(null);
-          try {
-            await post('/auth/login', { tenant, username, password });
-            try {
-              localStorage.setItem(TENANT_KEY, tenant.trim().toLowerCase());
-            } catch {
-              /* Remembering the business code is a convenience only. */
-            }
-            await client.invalidateQueries({ queryKey: meKey });
-            navigate('/', { replace: true });
-          } catch (caught) {
-            setError(caught);
-            setPassword('');
-          } finally {
-            setBusy(false);
-          }
+          await signIn();
         }}
       >
         <TextField
@@ -99,6 +200,11 @@ export function LoginPage() {
           onChange={(event) => setPassword(event.target.value)}
           required
         />
+        {notice && (
+          <p className="form-error" role="alert">
+            {notice}
+          </p>
+        )}
         <FormError error={error} />
         <Button type="submit" variant="primary" size="lg" busy={busy}>
           {t.auth.submit}

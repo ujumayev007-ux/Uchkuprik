@@ -14,6 +14,7 @@ import { AppError, sendError } from './http/errors.js';
 import { messages } from './messages.js';
 import { auditRouter } from './modules/audit/audit.routes.js';
 import { authRouter } from './modules/auth/auth.routes.js';
+import { loginDevicesRouter } from './modules/auth/login-devices.routes.js';
 import { billingRouter } from './modules/billing/billing.routes.js';
 import { brandsRouter } from './modules/brands/brands.routes.js';
 import { franchiseRouter } from './modules/franchise/franchise.routes.js';
@@ -268,6 +269,7 @@ export function createApp({
     app.use('/api', enforcePlanFeatures());
     for (const router of [
       authRouter,
+      loginDevicesRouter,
       usersRouter,
       rolesRouter,
       branchesRouter,
