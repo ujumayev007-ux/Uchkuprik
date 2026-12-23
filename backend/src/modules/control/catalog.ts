@@ -1326,6 +1326,9 @@ const openRoutes = [
   '* /control/*',
   'GET /public/plans',
   'POST /public/register',
+  // Customer agreement: reading and accepting it never depends on a feature.
+  'GET /agreement',
+  'POST /agreement/accept',
   'GET /metrics',
   'GET /health/*',
   // Design and advertising: the sign-in screen must always work; handlers check the rest.

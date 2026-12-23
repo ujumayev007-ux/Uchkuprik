@@ -1,6 +1,10 @@
 import { Router, type Response } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
+import {
+  AGREEMENT_VERSION,
+  agreementVersionSchema,
+} from '../auth/agreement.routes.js';
 import type { Services } from '../../context.js';
 import type { Db } from '../../db.js';
 import {
@@ -268,6 +272,8 @@ export function billingRouter(services: Services) {
         password: z.string(),
         planCode: planCodeSchema,
         acceptTerms: z.literal(true),
+        // The customer agreement version the owner read and accepted.
+        agreementVersion: agreementVersionSchema.optional(),
       }),
       req.body,
     );
@@ -303,6 +309,16 @@ export function billingRouter(services: Services) {
           entityType: 'tenant',
           entityId: result.tenant.id,
           data: { planCode: input.planCode },
+        });
+        // Customer agreement acceptance: restaurant, version, time, accepting user.
+        const version = input.agreementVersion ?? AGREEMENT_VERSION;
+        await audit(tx, req, {
+          tenantId: result.tenant.id,
+          actorUserId: result.owner.id,
+          action: 'agreement.accept',
+          entityType: 'agreement',
+          entityId: version,
+          data: { version, username: input.username },
         });
         return result;
       });

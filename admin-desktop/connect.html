@@ -103,6 +103,11 @@
       </section>
       <section id="setup" hidden>
         <h1>Avtomatik ulanish</h1>
+        <p id="warn" class="error" hidden>
+          Saqlangan manzil markaziy (Owner) server — restoran xodimlarining
+          loginlari u yerda yo‘q, shuning uchun «Login yoki parol noto‘g‘ri»
+          chiqardi. Terminal restoranning Kassa kompyuteriga ulanishi kerak.
+        </p>
         <p>
           Restoran serveri (Kassa kompyuteri) shu Wi‑Fi yoki LAN tarmog‘ida o‘zi
           qidiriladi. Hech narsa yozish shart emas.
@@ -231,6 +236,7 @@
         $('back').onclick = () => location.reload();
       } else {
         showSetup();
+        if (query.get('warn') === 'central') $('warn').hidden = false;
         // First start (or the menu / status pill): search at once.
         if (query.get('auto') === '1') void runAuto();
       }

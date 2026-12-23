@@ -15,6 +15,7 @@ import { messages } from './messages.js';
 import { auditRouter } from './modules/audit/audit.routes.js';
 import { authRouter } from './modules/auth/auth.routes.js';
 import { loginDevicesRouter } from './modules/auth/login-devices.routes.js';
+import { agreementRouter } from './modules/auth/agreement.routes.js';
 import { billingRouter } from './modules/billing/billing.routes.js';
 import { brandsRouter } from './modules/brands/brands.routes.js';
 import { franchiseRouter } from './modules/franchise/franchise.routes.js';
@@ -164,8 +165,27 @@ export function createApp({
   app.use(
     cors({ origin: config.APP_ORIGIN, methods: ['GET'], credentials: false }),
   );
-  app.get('/api/health/live', (_req, res) => {
-    res.json({ status: 'ok', message: messages.live, version: appVersion });
+  // The central (Owner) server hosts restaurants only once a Kassa replicates to it;
+  // terminals use this to refuse a central address that holds no restaurant accounts.
+  let hostsRestaurants: { value: boolean; at: number } | null = null;
+  const centralFacts = async () => {
+    if (!services?.control?.plane) return {};
+    if (!hostsRestaurants || Date.now() - hostsRestaurants.at > 60_000) {
+      const value = await services.db.tenant
+        .count({ take: 1 })
+        .then((n) => n > 0)
+        .catch(() => hostsRestaurants?.value ?? true);
+      hostsRestaurants = { value, at: Date.now() };
+    }
+    return { central: true, restaurants: hostsRestaurants.value };
+  };
+  app.get('/api/health/live', async (_req, res) => {
+    res.json({
+      status: 'ok',
+      message: messages.live,
+      version: appVersion,
+      ...(await centralFacts()),
+    });
   });
   app.use(
     '/api',
@@ -251,6 +271,8 @@ export function createApp({
     app.use('/api/control/device/replicate', express.json({ limit: '4mb' }));
     // Off-device backup copies arrive in 1 MB chunks (base64).
     app.use('/api/control/device/backup-chunk', express.json({ limit: '2mb' }));
+    // Heartbeats carry the employee list and sign-in events (Owner → Xodimlar).
+    app.use('/api/control/device/heartbeat', express.json({ limit: '1mb' }));
     app.use('/api', express.json({ limit: '100kb' }));
     app.use('/api', loadSession(services));
     // Restaurant operations stay on the restaurant's own network (self-hosted installs).
@@ -270,6 +292,7 @@ export function createApp({
     for (const router of [
       authRouter,
       loginDevicesRouter,
+      agreementRouter,
       usersRouter,
       rolesRouter,
       branchesRouter,

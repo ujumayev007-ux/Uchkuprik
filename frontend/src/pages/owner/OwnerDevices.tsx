@@ -22,6 +22,8 @@ import {
   type Presence,
 } from '../../lib/owner';
 
+import { CentralLoginAttempts, StaffSection } from './OwnerStaff';
+
 const d = t.owner.devices;
 
 const tone = (presence: Presence) =>
@@ -245,7 +247,9 @@ export function DeviceCards({
                         device.capabilities?.includes('terminal_switch') && (
                           <Button
                             size="sm"
-                            variant={terminal.blockedReason ? 'primary' : 'ghost'}
+                            variant={
+                              terminal.blockedReason ? 'primary' : 'ghost'
+                            }
                             disabled={busy}
                             onClick={async () => {
                               if (
@@ -271,6 +275,9 @@ export function DeviceCards({
                   ))}
                 </ul>
               </details>
+            )}
+            {device.platform !== 'ANDROID' && (
+              <StaffSection deviceId={device.id} />
             )}
             <div className="form-actions">
               <Button
@@ -566,6 +573,7 @@ export function DevicesTab() {
           }
         />
       )}
+      <CentralLoginAttempts />
     </div>
   );
 }

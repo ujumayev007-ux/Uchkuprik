@@ -216,6 +216,7 @@ export type DeviceRow = {
   deviceId?: string;
   installId?: string;
   capabilities?: string[];
+  platform?: string;
   hostRename?: {
     id: string;
     name: string;

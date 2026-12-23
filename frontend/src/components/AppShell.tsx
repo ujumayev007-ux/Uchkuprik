@@ -44,6 +44,7 @@ import { CalculatorButton } from './Calculator';
 import { StaffShiftButton } from './StaffShiftButton';
 import { HostRenameBanner } from './HostRenameBanner';
 import { LoginDevicesBanner } from '../pages/LoginDevicesPage';
+import { AgreementBanner } from './AgreementDialog';
 import { useTheme, useToast } from './ui';
 
 export type Branch = {
@@ -855,6 +856,9 @@ export function AppShell() {
             <LoginDevicesBanner
               onOpen={() => navigate('/kirish-qurilmalari')}
             />
+          )}
+          {me.tenantKind === 'BUSINESS' && me.roleKeys.includes('owner') && (
+            <AgreementBanner />
           )}
           {/* The Owner's Windows-name request waits for the Admin here. */}
           {me.tenantKind === 'BUSINESS' && can(me, 'settings.manage') && (

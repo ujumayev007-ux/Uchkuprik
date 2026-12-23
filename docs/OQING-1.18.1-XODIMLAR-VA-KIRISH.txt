@@ -1,0 +1,63 @@
+FastFood 1.18.1 — ikkinchi noutbukdan kirish, Owner’da xodimlar va kirishlar, mijoz shartnomasi
+==========================================================================================
+
+1. «Login yoki parol noto‘g‘ri» — ikkinchi noutbukda nima bo‘lgan edi
+---------------------------------------------------------------------
+Ikkinchi noutbukdagi FastFood Terminal restoran serveriga (Kassa kompyuteriga) emas,
+markaziy Owner serveriga (fastfood.azum.uz) ulangan edi. Restoran xodimlarining
+loginlari faqat restoran serverida (Kassa kompyuterida) saqlanadi; markaziy serverda
+ular yo‘q. Shuning uchun to‘g‘ri login/parol ham «noto‘g‘ri» deb chiqardi.
+
+Endi:
+  • Markaziy server bunday holatda aniq xabar beradi: «Bu markaziy (Owner) server…
+    Terminalni restoran serveriga — Kassa kompyuterining manziliga ulang».
+    (Eski Terminal 1.15.x da ham shu xabar ko‘rinadi — yangilash shart emas.)
+  • Terminal 1.18.1 markaziy manzilni restoran serveri sifatida saqlamaydi va avval
+    saqlangan bo‘lsa, «Avtomatik ulanish» sahifasini ogohlantirish bilan ochadi.
+  • Har bir urinish (biznes kodi, login, ilova, IP) audit jurnaliga yoziladi;
+    parol hech qachon yozilmaydi. Owner → Qurilmalar → «Markaziy serverga noto‘g‘ri
+    kirish urinishlari» bo‘limida ko‘rinadi.
+
+Ikkinchi noutbukni hozir tuzatish:
+  1) Noutbuk Kassa kompyuteri bilan bir xil Wi‑Fi/LAN’da bo‘lsin.
+  2) Terminal menyusi → «Avtomatik ulanish».
+     Topilmasa: menyu → «Server manzili…» → Kassa kompyuterining mahalliy manzilini
+     yozing, masalan 192.168.1.11 (Kassa kompyuterida «ipconfig» buyrug‘i bilan
+     ko‘rish mumkin).
+  3) Biznes kodi va login/parol bilan kiring. Yangi qurilmadan birinchi kirish
+     restoran egasining tasdig‘ini kutadi (1.18.0 dagi qurilma tasdig‘i saqlangan).
+  4) Terminal sifatida ishlatish uchun admin uni ro‘yxatdan o‘tkazadi; keyin Owner →
+     Qurilmalar → Terminallar’da tasdiqlanadi (tartib o‘zgarmagan).
+
+2. Owner → Qurilmalar → «Xodimlar va kirishlar»
+----------------------------------------------
+Har bir restoran serveri kartasida yangi bo‘lim:
+  • xodimlar: ism, login, rollar, holat, kirish usuli (parol / PIN — faqat bor-yo‘qligi),
+    oxirgi kirish, oxirgi faollik, qaysi qurilmadan, xato urinishlar, qulf holati,
+    tasdiqlangan noutbuk/telefonlari;
+  • kirishlar jurnali: muvaffaqiyatli va muvaffaqiyatsiz kirishlar sababi bilan
+    (parol noto‘g‘ri, PIN noto‘g‘ri, bunday login yo‘q, qurilma tasdiq kutmoqda, qulflangan…),
+    qurilma, IP, ilova; «Faqat muvaffaqiyatsizlari» filtri; 90 kun saqlanadi;
+  • «Qulfdan chiqarish» — imzolangan buyruq, restoran serverida bajariladi va jurnalga yoziladi;
+  • mijoz shartnomasi qaysi versiyasi, qachon va kim tomonidan qabul qilingani.
+Parol, PIN, ularning xeshlari va seans tokenlari markazga hech qachon yuborilmaydi.
+Parol/PIN’ni restoran egasi yoki admini restoran serverida (Xodimlar) yangilaydi.
+Ma’lumot restoran serveri FastFood Server 1.18.1 ga yangilangandan keyin keladi.
+
+3. Mijoz shartnomasi (versiya 2026-12-23)
+-----------------------------------------
+12 band: login ma’lumotlari uchun javobgarlik, hisobni bo‘lishish taqiqi, xodim hisobidagi
+amallar, qo‘shimcha noutbuk/terminallarni tasdiqlash, qurilma va tarmoq himoyasi,
+yo‘qolgan qurilma/oshkor bo‘lgan parol haqida xabar berish, Yetkazib beruvchining
+xavfsizlik va sinxronizatsiya bo‘yicha javobgarligi, audit jurnali, parol/PIN maxfiyligi,
+tiklash va qurilmani almashtirish, ishdan ketganlar kirishini o‘chirish, ma’lumotlar
+himoyasi va xizmat mavjudligi cheklovlari. To‘liq matn: MIJOZ-SHARTNOMASI-uz.md.
+Restoran egasi Admin panelida chiqadigan xabardan o‘qib «Roziman, qabul qilaman»ni bosadi.
+Qayd etiladi: mijoz (restoran) ID, versiya, sana-vaqt, qabul qilgan foydalanuvchi.
+
+4. Yangilash
+------------
+FastFood Server 1.18.1 ni Kassa kompyuterida eski versiya ustidan o‘rnating (ma’lumotlar
+saqlanadi; o‘rnatishdan oldin avtomatik tekshirilgan zaxira olinadi — 1.18.0 dagidek).
+FastFood Terminal 1.18.1 ni noutbuklarga o‘rnating. Boshqa ilovalarni (Oshxona, TV,
+Ofitsiant APK, Owner) yangilash shart emas.

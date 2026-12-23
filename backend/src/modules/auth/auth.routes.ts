@@ -14,7 +14,12 @@ import { verifyPin } from '../../lib/pin.js';
 import { generateTotpSecret, otpauthUri, verifyTotp } from '../../lib/totp.js';
 import { messages } from '../../messages.js';
 import { audit } from '../audit/audit.js';
-import { deviceKey, gateLogin, publicRequest } from './login-devices.js';
+import {
+  describeAgent,
+  deviceKey,
+  gateLogin,
+  publicRequest,
+} from './login-devices.js';
 import { permissionCatalog, type Permission } from './permissions.js';
 import {
   canAccessBranch,
@@ -137,13 +142,33 @@ export function authRouter(services: Services) {
     });
     const invalid = () =>
       new AppError(401, 'INVALID_CREDENTIALS', 'invalidCredentials');
+    // What was typed (never the password) and which app sent it: support can tell a
+    // mistyped business code from a terminal connected to the wrong server.
+    const attempt = {
+      tenant: input.tenant,
+      username: input.username,
+      agent: describeAgent(req.get('user-agent')).label,
+    };
     if (!user || !user.passwordHash) {
       await verifyAgainstDummy(input.password);
+      // The central (Owner) server holds no restaurant: restaurants and their staff
+      // live on the restaurant's own server (Kassa computer). A terminal pointed at
+      // the centre is told so instead of "wrong password".
+      const businessExists =
+        !!user ||
+        (await db.tenant.count({ where: { slug: input.tenant } })) > 0;
       await audit(db, req, {
+        ...(user ? { tenantId: user.tenantId, actorUserId: user.id } : {}),
         action: 'auth.login',
         outcome: 'FAILURE',
-        data: { reason: 'unknown_user' },
+        data: {
+          reason: user ? 'no_password' : 'unknown_user',
+          ...attempt,
+          ...(businessExists ? {} : { business: 'not_on_this_server' }),
+        },
       });
+      if (!businessExists && services.control?.plane)
+        throw new AppError(401, 'NOT_RESTAURANT_SERVER', 'notRestaurantServer');
       throw invalid();
     }
     if (user.lockedUntil && user.lockedUntil > now()) {
@@ -152,7 +177,11 @@ export function authRouter(services: Services) {
         actorUserId: user.id,
         action: 'auth.login',
         outcome: 'DENIED',
-        data: { reason: 'locked' },
+        data: {
+          reason: 'locked',
+          username: user.username,
+          agent: attempt.agent,
+        },
       });
       throw new AppError(429, 'ACCOUNT_LOCKED', 'accountLocked');
     }
@@ -177,7 +206,11 @@ export function authRouter(services: Services) {
         actorUserId: user.id,
         action: 'auth.login',
         outcome: 'FAILURE',
-        data: { reason: ok ? 'disabled' : 'bad_password' },
+        data: {
+          reason: ok ? 'disabled' : 'bad_password',
+          username: user.username,
+          agent: attempt.agent,
+        },
       });
       throw invalid();
     }
@@ -221,7 +254,12 @@ export function authRouter(services: Services) {
           outcome: 'DENIED',
           entityType: 'login_device',
           entityId: gate.device.id,
-          data: { reason: `device_${gate.status}` },
+          data: {
+            reason: `device_${gate.status}`,
+            username: user.username,
+            device: gate.device.name,
+            agent: attempt.agent,
+          },
         });
         return { gate };
       }
@@ -247,7 +285,11 @@ export function authRouter(services: Services) {
         entityId: created.session.id,
         data: {
           mfaPending,
-          ...(gate ? { loginDeviceId: gate.device.id } : {}),
+          username: user.username,
+          agent: attempt.agent,
+          ...(gate
+            ? { loginDeviceId: gate.device.id, device: gate.device.name }
+            : {}),
         },
       });
       return { created };
@@ -722,12 +764,46 @@ export function authRouter(services: Services) {
       },
     });
     const invalid = () => new AppError(401, 'INVALID_PIN', 'invalidPin');
+    const pinAgent = describeAgent(req.get('user-agent')).label;
     if (!user || !user.pinHash || !pinSchema.safeParse(input.pin).success) {
       await verifyAgainstDummy(input.pin);
+      await audit(db, req, {
+        tenantId: device.tenantId,
+        branchId: device.branchId,
+        ...(user ? { actorUserId: user.id } : {}),
+        action: 'auth.pin',
+        outcome: 'FAILURE',
+        data: {
+          reason: !user
+            ? 'not_allowed_here'
+            : !user.pinHash
+              ? 'no_pin'
+              : 'bad_pin',
+          ...(user ? { username: user.username } : {}),
+          deviceId: device.id,
+          device: device.name,
+          agent: pinAgent,
+        },
+      });
       throw invalid();
     }
-    if (user.pinLockedUntil && user.pinLockedUntil > now())
+    if (user.pinLockedUntil && user.pinLockedUntil > now()) {
+      await audit(db, req, {
+        tenantId: user.tenantId,
+        branchId: device.branchId,
+        actorUserId: user.id,
+        action: 'auth.pin',
+        outcome: 'DENIED',
+        data: {
+          reason: 'locked',
+          username: user.username,
+          deviceId: device.id,
+          device: device.name,
+          agent: pinAgent,
+        },
+      });
       throw new AppError(429, 'ACCOUNT_LOCKED', 'accountLocked');
+    }
     const { ok, upgrade } = await verifyPin(
       db,
       services.secrets,
@@ -755,7 +831,13 @@ export function authRouter(services: Services) {
         actorUserId: user.id,
         action: 'auth.pin',
         outcome: 'FAILURE',
-        data: { deviceId: device.id },
+        data: {
+          reason: 'bad_pin',
+          username: user.username,
+          deviceId: device.id,
+          device: device.name,
+          agent: pinAgent,
+        },
       });
       throw invalid();
     }
@@ -792,7 +874,12 @@ export function authRouter(services: Services) {
         action: 'auth.pin',
         entityType: 'session',
         entityId: created.session.id,
-        data: { deviceId: device.id },
+        data: {
+          deviceId: device.id,
+          device: device.name,
+          username: user.username,
+          agent: pinAgent,
+        },
       });
       return created;
     });

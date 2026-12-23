@@ -344,6 +344,12 @@ export function deviceRouter(services: Services) {
     return { activation, body, at };
   }
 
+  /** A key kept from the stored stats (reported only now and then). */
+  const prior = (stats: unknown, key: string) =>
+    stats && typeof stats === 'object' && key in stats
+      ? { [key]: (stats as Record<string, unknown>)[key] }
+      : {};
+
   const beatSchema = z.object({
     appVersion: z
       .string()
@@ -467,6 +473,62 @@ export function deviceRouter(services: Services) {
         z.union([z.number(), z.string(), z.boolean(), z.null()]),
       )
       .default({}),
+    // Owner → Xodimlar va kirishlar (no password, PIN, hash or token ever).
+    staff: z
+      .array(
+        z.object({
+          localId: text(64),
+          username: text(80),
+          displayName: z.string().max(80),
+          roles: z.array(z.string().max(60)).max(10).default([]),
+          status: z.string().max(20),
+          hasPassword: z.boolean(),
+          hasPin: z.boolean(),
+          lastLoginAt: z.iso.datetime().nullable(),
+          lastActiveAt: z.iso.datetime().nullable(),
+          lastDevice: z.string().max(80).nullable(),
+          failedLogins: z.number().int().min(0).max(1_000_000),
+          failedPins: z.number().int().min(0).max(1_000_000),
+          lockedUntil: z.iso.datetime().nullable(),
+          devices: z
+            .array(
+              z.object({
+                name: z.string().max(80),
+                kind: z.string().max(20),
+                status: z.string().max(20),
+                lastUsedAt: z.iso.datetime().nullable(),
+              }),
+            )
+            .max(10)
+            .default([]),
+        }),
+      )
+      .max(300)
+      .optional(),
+    logins: z
+      .array(
+        z.object({
+          uid: z.uuid(),
+          at: z.iso.datetime(),
+          method: z.string().max(40),
+          outcome: z.string().max(20),
+          reason: z.string().max(40).nullable(),
+          username: z.string().max(80).nullable(),
+          device: z.string().max(80).nullable(),
+          ip: z.string().max(60).nullable(),
+          agent: z.string().max(80).nullable(),
+        }),
+      )
+      .max(200)
+      .default([]),
+    agreement: z
+      .object({
+        version: z.string().max(40),
+        acceptedAt: z.iso.datetime(),
+        acceptedBy: z.string().max(80).nullable(),
+        customer: z.string().max(64).nullable(),
+      })
+      .optional(),
   });
 
   router.post('/control/device/heartbeat', beatLimiter, async (req, res) => {
@@ -543,6 +605,12 @@ export function deviceRouter(services: Services) {
           stats: {
             ...(beat.stats as object),
             ...(beat.facts ? { facts: beat.facts } : {}),
+            // The customer agreement as accepted on the restaurant server.
+            ...(beat.agreement
+              ? { agreement: beat.agreement }
+              : beat.staff
+                ? {}
+                : prior(activation.stats, 'agreement')),
           } as Prisma.InputJsonValue,
           pendingCommands: remaining as unknown as Prisma.InputJsonValue,
         },
@@ -596,6 +664,80 @@ export function deviceRouter(services: Services) {
           update: data,
         });
       }
+      if (beat.staff) {
+        const seen = beat.staff.map((person) => person.localId);
+        for (const person of beat.staff) {
+          const data = {
+            username: person.username,
+            displayName: person.displayName,
+            roles: person.roles,
+            status: person.status,
+            hasPassword: person.hasPassword,
+            hasPin: person.hasPin,
+            lastLoginAt: person.lastLoginAt
+              ? new Date(person.lastLoginAt)
+              : null,
+            lastActiveAt: person.lastActiveAt
+              ? new Date(person.lastActiveAt)
+              : null,
+            lastDevice: person.lastDevice,
+            failedLogins: person.failedLogins,
+            failedPins: person.failedPins,
+            lockedUntil: person.lockedUntil
+              ? new Date(person.lockedUntil)
+              : null,
+            devices: person.devices as Prisma.InputJsonValue,
+            removedAt: null,
+          };
+          await tx.controlStaff.upsert({
+            where: {
+              activationId_localId: {
+                activationId: activation.id,
+                localId: person.localId,
+              },
+            },
+            create: {
+              activationId: activation.id,
+              localId: person.localId,
+              ...data,
+            },
+            update: data,
+          });
+        }
+        // Deleted on the restaurant server: kept for the history, marked removed.
+        await tx.controlStaff.updateMany({
+          where: {
+            activationId: activation.id,
+            localId: { notIn: seen },
+            removedAt: null,
+          },
+          data: { removedAt: at },
+        });
+      }
+      if (beat.logins.length)
+        await tx.controlLoginEvent.createMany({
+          data: beat.logins.map((event) => ({
+            activationId: activation.id,
+            uid: event.uid,
+            at: new Date(event.at),
+            method: event.method,
+            outcome: event.outcome,
+            reason: event.reason,
+            username: event.username,
+            device: event.device,
+            ip: event.ip,
+            agent: event.agent,
+          })),
+          skipDuplicates: true,
+        });
+      // Sign-in history is kept for 90 days (the restaurant keeps its full audit log).
+      if (beat.logins.length)
+        await tx.controlLoginEvent.deleteMany({
+          where: {
+            activationId: activation.id,
+            at: { lt: new Date(at.getTime() - 90 * 24 * 3_600_000) },
+          },
+        });
       return row;
     });
     const policy = await loadPolicy(db, activation.customerId);
@@ -1128,7 +1270,10 @@ export function deviceRouter(services: Services) {
   const replicateSchema = z.object({
     tenantId: z.uuid(),
     nodeId: z.string().max(40),
-    pinKey: z.string().regex(/^[A-Za-z0-9+/=]{40,60}$/).optional(),
+    pinKey: z
+      .string()
+      .regex(/^[A-Za-z0-9+/=]{40,60}$/)
+      .optional(),
     changes: z.array(changeSchema).max(500),
     since: z.number().int().min(0),
   });

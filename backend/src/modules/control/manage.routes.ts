@@ -127,6 +127,8 @@ type Command =
     }
   // The install makes a new device key and registers it (PENDING until approved).
   | { id: string; type: 'reset_identity'; issuedAt: string }
+  // Owner → Xodimlar: unlock an employee after wrong passwords / PINs.
+  | { id: string; type: 'unlock_user'; localId: string; issuedAt: string }
   // The install asks its Admin before renaming the Windows computer.
   | {
       id: string;
@@ -264,8 +266,7 @@ export function deviceView(
     blockedReason: activation.blockedReason,
     terminals: (activation.terminals ?? []).map((terminal) => ({
       ...terminal,
-      activeHours:
-        Math.round(((terminal.activeMinutes ?? 0) / 60) * 10) / 10,
+      activeHours: Math.round(((terminal.activeMinutes ?? 0) / 60) * 10) / 10,
       idleDays: idleDays(terminal.lastSeenAt),
       blockedReason: terminal.blockedReason ?? null,
       presence:
@@ -294,14 +295,8 @@ export function manageRouter(services: Services) {
   router.get('/control/overview', ...authed, async (_req, res) => {
     const at = now();
     const soon = new Date(at.getTime() + 7 * DAY);
-    const [
-      customers,
-      licenses,
-      expiring,
-      activations,
-      conflicts,
-      billing,
-    ] = await Promise.all([
+    const [customers, licenses, expiring, activations, conflicts, billing] =
+      await Promise.all([
         db.controlCustomer.count({ where: { status: 'ACTIVE' } }),
         db.controlLicense.count({
           where: { status: 'ACTIVE', expiresAt: { gt: at } },
@@ -905,7 +900,11 @@ export function manageRouter(services: Services) {
           action: 'billing.adjust',
           entityType: 'balance',
           entityId: done.txId,
-          data: { amount: input.amount, note: input.note, balance: done.balance },
+          data: {
+            amount: input.amount,
+            note: input.note,
+            balance: done.balance,
+          },
         });
         return done;
       });
@@ -1439,6 +1438,142 @@ export function manageRouter(services: Services) {
         res.json({ ok: true });
       },
     );
+
+  // ---- employees and sign-ins (Owner → Qurilmalar → Xodimlar va kirishlar) ----
+  // Reported by the restaurant server's heartbeat. Never a password, PIN, hash or token:
+  // only whether one is set, when the employee last signed in and from which device.
+  router.get('/control/devices/:id/staff', ...authed, async (req, res) => {
+    const id = idParam(req.params.id);
+    const activation = await db.controlActivation.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        customerId: true,
+        stats: true,
+        lastHeartbeatAt: true,
+      },
+    });
+    if (!activation) throw errors.notFound();
+    const failuresOnly = req.query.failed === '1';
+    const [staff, logins] = await Promise.all([
+      db.controlStaff.findMany({
+        where: { activationId: id },
+        orderBy: [{ removedAt: 'asc' }, { displayName: 'asc' }],
+        take: 300,
+      }),
+      db.controlLoginEvent.findMany({
+        where: {
+          activationId: id,
+          ...(failuresOnly ? { outcome: { not: 'SUCCESS' } } : {}),
+        },
+        orderBy: { at: 'desc' },
+        take: 200,
+      }),
+    ]);
+    const stats = (activation.stats ?? {}) as Record<string, unknown>;
+    res.json({
+      reportedAt: activation.lastHeartbeatAt,
+      agreement: stats.agreement ?? null,
+      staff: staff.map((person) => ({
+        localId: person.localId,
+        username: person.username,
+        displayName: person.displayName,
+        roles: person.roles,
+        status: person.removedAt ? 'DELETED' : person.status,
+        hasPassword: person.hasPassword,
+        hasPin: person.hasPin,
+        lastLoginAt: person.lastLoginAt,
+        lastActiveAt: person.lastActiveAt,
+        lastDevice: person.lastDevice,
+        failedLogins: person.failedLogins,
+        failedPins: person.failedPins,
+        lockedUntil: person.lockedUntil,
+        devices: person.devices ?? [],
+        updatedAt: person.updatedAt,
+      })),
+      logins: logins.map((event) => ({
+        id: event.id,
+        at: event.at,
+        method: event.method,
+        outcome: event.outcome,
+        reason: event.reason,
+        username: event.username,
+        device: event.device,
+        ip: event.ip,
+        agent: event.agent,
+      })),
+    });
+  });
+
+  // Unlock an employee locked out after wrong passwords / PINs (a signed command; the
+  // restaurant server audits it too). Passwords and PINs are reset by the restaurant
+  // Admin on its own server: they never travel through the central server.
+  router.post(
+    '/control/devices/:id/staff/:localId/unlock',
+    ...sensitive,
+    async (req, res) => {
+      const owner = getOwner(res);
+      const id = idParam(req.params.id);
+      const localId = String(req.params.localId ?? '').slice(0, 64);
+      const at = now();
+      await db.$transaction(async (tx) => {
+        const person = await tx.controlStaff.findUnique({
+          where: { activationId_localId: { activationId: id, localId } },
+          include: { activation: { select: { customerId: true } } },
+        });
+        if (!person || person.removedAt) throw errors.notFound();
+        await queueCommand(tx, id, { type: 'unlock_user', localId }, at);
+        await tx.controlStaff.update({
+          where: { id: person.id },
+          data: { lockedUntil: null, failedLogins: 0, failedPins: 0 },
+        });
+        await controlAudit(tx, req, {
+          ownerId: owner.ownerId,
+          customerId: person.activation.customerId,
+          action: 'staff.unlock',
+          entityType: 'staff',
+          entityId: person.id,
+          data: { username: person.username, localId },
+        });
+      });
+      res.json({ ok: true });
+    },
+  );
+
+  // Sign-in attempts made on the central server itself (a terminal pointed at the
+  // Owner address instead of the restaurant's Kassa computer): who tried and from what.
+  router.get('/control/central-logins', ...authed, async (_req, res) => {
+    const rows = await db.auditLog.findMany({
+      where: { tenantId: null, action: { in: ['auth.login', 'auth.pin'] } },
+      orderBy: { createdAt: 'desc' },
+      take: 100,
+      select: {
+        uid: true,
+        createdAt: true,
+        action: true,
+        outcome: true,
+        data: true,
+        ipAddress: true,
+      },
+    });
+    res.json({
+      attempts: rows.map((row) => {
+        const data = (row.data ?? {}) as Record<string, unknown>;
+        const str = (value: unknown) =>
+          typeof value === 'string' ? value.slice(0, 80) : null;
+        return {
+          id: row.uid,
+          at: row.createdAt,
+          outcome: row.outcome,
+          reason: str(data.reason),
+          business: str(data.tenant),
+          username: str(data.username),
+          agent: str(data.agent),
+          ip: row.ipAddress,
+        };
+      }),
+    });
+  });
 
   // ---- policy ------------------------------------------------------------
 

@@ -161,19 +161,32 @@ function serverUrl() {
   );
 }
 
-async function reachable(url, timeoutMs = 6000) {
+/** The server's health answer (our own server only), or null. */
+async function probe(url, timeoutMs = 6000) {
   try {
     const response = await fetch(`${url}/api/health/live`, {
       signal: AbortSignal.timeout(timeoutMs),
     });
-    if (!response.ok) return false;
+    if (!response.ok) return null;
     // Our own server's answer only (never a hosting interstitial page).
     const body = await response.json();
-    return body.status === 'ok';
+    return body.status === 'ok' ? body : null;
   } catch {
-    return false;
+    return null;
   }
 }
+
+const reachable = async (url, timeoutMs) => !!(await probe(url, timeoutMs));
+
+/**
+ * The central (Owner) server keeps no restaurant accounts unless a Kassa replicates to
+ * it: employees signing in there always get "Login yoki parol noto‘g‘ri".
+ */
+const notRestaurant = (health) =>
+  !!health && health.central === true && health.restaurants === false;
+
+const CENTRAL_TEXT =
+  'Bu manzil markaziy (Owner) server — restoran xodimlarining loginlari u yerda yo‘q. Terminalni restoranning Kassa kompyuteriga ulang: «Avtomatik ulanish» tugmasini bosing yoki Kassa kompyuterining mahalliy manzilini yozing (masalan 192.168.1.11).';
 
 const connectPage = (mode, extra = {}) =>
   win.loadFile(path.join(__dirname, 'connect.html'), {
@@ -433,12 +446,17 @@ ipcMain.handle('admin:save', async (event, value) => {
       error:
         'Manzil noto‘g‘ri. Masalan: 192.168.1.11 yoki https://restoran.misol.uz (http faqat mahalliy tarmoq uchun).',
     };
-  if (!(await reachable(url)))
+  const health = await probe(url);
+  if (!health)
     return {
       ok: false,
       error:
         'Bu manzilga ulanib bo‘lmadi. Kassa kompyuteri yoqilganini va bir xil Wi‑Fi’da ekaningizni tekshiring.',
     };
+  if (notRestaurant(health)) {
+    log(`refused central server address ${url}`);
+    return { ok: false, error: CENTRAL_TEXT };
+  }
   // Pair with the server answering at that address (its signed key), so a later address
   // change is found again automatically; printer settings are kept.
   const host = new URL(url).hostname;
@@ -681,6 +699,13 @@ async function boot() {
   if (!ok) {
     setState('offline');
     return showError('server javob bermadi');
+  }
+  if (notRestaurant(await probe(currentUrl, 4000))) {
+    // Saved earlier by hand: explain and search the restaurant server on the LAN.
+    log(`saved address ${currentUrl} is the central server`);
+    setState('offline');
+    await connectPage('setup', { auto: '1', warn: 'central' });
+    return;
   }
   setState('connected');
   await win

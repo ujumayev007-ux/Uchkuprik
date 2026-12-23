@@ -2984,6 +2984,8 @@ model ControlActivation {
   customer  ControlCustomer   @relation(fields: [customerId], references: [id], onDelete: Restrict)
   license   ControlLicense    @relation(fields: [licenseId], references: [id], onDelete: Restrict)
   terminals ControlTerminal[]
+  staff     ControlStaff[]
+  logins    ControlLoginEvent[]
 
   @@index([customerId, status])
   @@index([licenseId, status])
@@ -3015,6 +3017,59 @@ model ControlTerminal {
 
   @@unique([activationId, localId])
   @@map("control_terminals")
+}
+
+// Employees of a restaurant server, as reported by its heartbeat (Owner → Xodimlar).
+// Never holds passwords, PINs, their hashes or session tokens: only whether one is set.
+model ControlStaff {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  activationId   String    @db.Uuid
+  localId        String
+  username       String
+  displayName    String
+  roles          String[]  @default([])
+  status         String    @default("ACTIVE")
+  hasPassword    Boolean   @default(false)
+  hasPin         Boolean   @default(false)
+  lastLoginAt    DateTime?
+  lastActiveAt   DateTime?
+  lastDevice     String?
+  failedLogins   Int       @default(0)
+  failedPins     Int       @default(0)
+  lockedUntil    DateTime?
+  // Computers / phones approved for password sign-in: [{name, kind, status, lastUsedAt}].
+  devices        Json?
+  // Disappeared from the restaurant server (deleted there): kept for the history.
+  removedAt      DateTime?
+  updatedAt      DateTime  @updatedAt
+
+  activation ControlActivation @relation(fields: [activationId], references: [id], onDelete: Cascade)
+
+  @@unique([activationId, localId])
+  @@map("control_staff")
+}
+
+// Sign-in attempts on a restaurant server (successes and failures with the reason),
+// copied from its audit log by uid, so a repeated report never duplicates a row.
+model ControlLoginEvent {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  activationId String   @db.Uuid
+  uid          String
+  at           DateTime
+  method       String
+  outcome      String
+  reason       String?
+  username     String?
+  device       String?
+  ip           String?
+  agent        String?
+  createdAt    DateTime @default(now())
+
+  activation ControlActivation @relation(fields: [activationId], references: [id], onDelete: Cascade)
+
+  @@unique([activationId, uid])
+  @@index([activationId, at])
+  @@map("control_login_events")
 }
 
 model ControlBranch {

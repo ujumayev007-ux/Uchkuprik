@@ -16,6 +16,8 @@ import { api, post } from '../../lib/api';
 import { formatMoney } from '../../lib/format';
 import type { Plan } from '../SubscriptionPage';
 import { AuthLayout } from './AuthLayout';
+import { AgreementDialog } from '../../components/AgreementDialog';
+import { AGREEMENT_VERSION } from '../../content/agreement';
 
 /** Self-service sign-up: creates a business with a free trial on the chosen plan. */
 export function RegisterPage() {
@@ -36,6 +38,7 @@ export function RegisterPage() {
     planCode: '',
   });
   const [accepted, setAccepted] = useState(false);
+  const [showAgreement, setShowAgreement] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const set =
@@ -66,6 +69,7 @@ export function RegisterPage() {
                 ...form,
                 planCode,
                 acceptTerms: accepted,
+                agreementVersion: AGREEMENT_VERSION,
               });
               try {
                 localStorage.setItem('ff-last-tenant', result.slug);
@@ -164,6 +168,17 @@ export function RegisterPage() {
             label={t.register.terms}
             checked={accepted}
             onChange={setAccepted}
+          />
+          <button
+            type="button"
+            className="text-link"
+            onClick={() => setShowAgreement(true)}
+          >
+            Mijoz shartnomasini o‘qish (versiya {AGREEMENT_VERSION})
+          </button>
+          <AgreementDialog
+            open={showAgreement}
+            onClose={() => setShowAgreement(false)}
           />
           {'fastfoodDesktop' in window && (
             <p className="muted small">ℹ {t.vendorInstalls.disclosure}</p>

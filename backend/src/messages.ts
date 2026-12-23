@@ -12,6 +12,8 @@ export const messages = {
   validation: 'Kiritilgan ma’lumotlarni tekshiring.',
   invalidCredentials: 'Login yoki parol noto‘g‘ri.',
   invalidPin: 'PIN-kod noto‘g‘ri.',
+  notRestaurantServer:
+    'Bu markaziy (Owner) server: restoran xodimlarining hisoblari bu yerda saqlanmaydi. Terminalni restoran serveriga — Kassa kompyuterining manziliga ulang (masalan http://192.168.1.11:8787).',
   backupUnavailable:
     'Zaxira nusxalar shu kompyuterdagi FastFood Server ilovasida ishlaydi (yangi versiya kerak).',
   backupInvalid: 'Bu fayl FastFood zaxira nusxasi emas yoki shikastlangan.',

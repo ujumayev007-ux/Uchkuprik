@@ -26,6 +26,8 @@ import {
   scheduleDailySummaries,
 } from './outbox.js';
 import { evaluateKey } from './policy.js';
+import { createAccessReporter } from './access-report.js';
+import { audit } from '../audit/audit.js';
 import { verifyLicense } from '../license/license.js';
 import type { BrandingBundle } from '../branding/bundle.js';
 import { sha256Of, sniffMedia } from '../branding/media.js';
@@ -117,6 +119,8 @@ export function createControlRuntime(
   let available: AvailableUpdate | null = null;
   let beating = false;
   const startedAt = Date.now();
+  // Owner → Xodimlar va kirishlar (employees and sign-in attempts, no secrets).
+  const access = createAccessReporter(db, sysNow);
 
   const invalidate = () => {
     linkCache = null;
@@ -587,7 +591,37 @@ export function createControlRuntime(
         failed: summary.failed,
         uptimeMin: Math.round((Date.now() - startedAt) / 60_000),
       },
+      // A failure here must never stop the heartbeat (licence, commands).
+      ...(await access.build().catch(() => ({}))),
     };
+  }
+
+  /** Owner → Xodimlar: unlock an employee locked out by wrong passwords / PINs. */
+  async function unlockUser(command: { localId?: string; requestId?: string }) {
+    if (!command.localId) return;
+    const user = await db.user.findFirst({
+      where: { id: command.localId, deletedAt: null },
+      select: { id: true, tenantId: true, username: true },
+    });
+    if (!user) return;
+    await db.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: user.id },
+        data: {
+          failedLoginCount: 0,
+          lockedUntil: null,
+          failedPinCount: 0,
+          pinLockedUntil: null,
+        },
+      });
+      await audit(tx, null, {
+        tenantId: user.tenantId,
+        action: 'user.unlock',
+        entityType: 'user',
+        entityId: user.id,
+        data: { by: 'owner', username: user.username },
+      });
+    });
   }
 
   async function signedPost(
@@ -1086,11 +1120,13 @@ export function createControlRuntime(
             () => undefined,
           );
         if (command.type === 'device_switch')
-          await applyOwnerSwitch(db, command, sysNow()).catch(
-            () => undefined,
-          );
+          await applyOwnerSwitch(db, command, sysNow()).catch(() => undefined);
+        if (command.type === 'unlock_user')
+          await unlockUser(command).catch(() => undefined);
         ackIds.push(command.id);
       }
+      // The centre stored this beat's employees and sign-in events.
+      access.commit();
       invalidate();
       return 'ok';
     } finally {
