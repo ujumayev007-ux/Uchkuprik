@@ -3037,9 +3037,12 @@ export const uz = {
     renameTitle: 'Qurilma nomi',
     nameLabel: 'Nomi',
     save: 'Saqlash',
-    ttlLabel: 'So‘rovga javob berish muddati (daqiqa)',
+    ttlLabel: 'So‘rovga javob berish muddati',
     ttlHint:
-      '5 dan 1440 gacha. Muddat o‘tsa, xodim qayta kirib yangi so‘rov yuboradi.',
+      'Kamida 15 daqiqa, ko‘pi bilan 1 yil (365 kun). Muddat o‘tsa, xodim qayta kirib yangi so‘rov yuboradi. Tasdiqlangan qurilma esa muddatsiz ishlaydi (180 kun ishlatilmasa qayta so‘raladi).',
+    ttlUnitLabel: 'Birlik',
+    ttlUnits: { minute: 'daqiqa', hour: 'soat', day: 'kun' },
+    ttlRange: 'Muddat 15 daqiqadan 1 yilgacha (365 kun) bo‘lishi kerak.',
     ttlSaved: 'Muddat saqlandi.',
     via: {
       owner: 'Owner tasdiqladi',

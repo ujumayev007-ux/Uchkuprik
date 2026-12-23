@@ -22,7 +22,7 @@ Versiyalar
     yoki rad etilgani haqida o‘zbekcha xabar chiqadi.
 - Tasdiqlangan qurilmadan keyingi kirishlarda qayta so‘ralmaydi. Qayta so‘raladi, agar:
   egasi ruxsatni bekor qilsa yoki qurilma 180 kun ishlatilmasa.
-- Javob berilmagan so‘rov muddati tugaydi (standart 30 daqiqa; egasi 5–1440 daqiqa qilib
+- Javob berilmagan so‘rov muddati tugaydi (standart 30 daqiqa; 1.18.2 dan boshlab egasi 15 daqiqadan 1 yilgacha qilib
   o‘zgartiradi). Bir qurilmadan qayta-qayta kirish bitta so‘rov hisoblanadi (takrorlanmaydi);
   eski yoki takroriy javob hech narsani o‘zgartirmaydi.
 - "Kirish qurilmalari" sahifasida egasi: tasdiqlaydi/rad etadi, nomini o‘zgartiradi,

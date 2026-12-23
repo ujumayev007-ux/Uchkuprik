@@ -1,0 +1,19 @@
+FastFood 1.18.2 — kirish so‘roviga javob berish muddati
+=====================================================
+
+Nima o‘zgardi
+- Admin → «Kirish qurilmalari» → «So‘rovga javob berish muddati» endi
+  kamida 15 daqiqa, ko‘pi bilan 1 yil (365 kun) bo‘lishi mumkin (avval 5–1440 daqiqa edi).
+- Muddat yonida birlik tanlanadi: daqiqa, soat yoki kun. Masalan: 7 kun, 48 soat, 365 kun.
+- Avval saqlangan qiymat o‘zgarmaydi.
+
+Bu muddat nimani anglatadi
+- Yangi kompyuter yoki telefondan kirganda egasiga so‘rov boradi. Shu so‘rov qancha vaqt
+  kutib turishini belgilaydi. Muddat o‘tsa, xodim qayta kiradi va yangi so‘rov yuboriladi.
+- Egasi tasdiqlagan qurilma bu muddatga bog‘liq emas: u bekor qilinguncha ishlaydi
+  (faqat 180 kun umuman ishlatilmasa, qayta so‘raladi).
+
+O‘rnatish
+- Kassa (server) kompyuteriga FastFood-Server-Setup-1.18.2.exe ni o‘rnating.
+  Ma’lumotlar saqlanadi, yangilashdan oldin zaxira avtomatik olinadi.
+- Terminal, Oshxona, TV va telefonlarni yangilash shart emas.

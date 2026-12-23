@@ -30,8 +30,9 @@ const DAY = 24 * 60 * 60_000;
 const KEY_MAX_AGE_MS = 400 * DAY;
 // An approved device unused this long must be approved again.
 export const IDLE_DAYS = 180;
-export const TTL_MIN = 5;
-export const TTL_MAX = 1440;
+// How long an unanswered sign-in request waits for the Owner: 15 minutes to 1 year.
+export const TTL_MIN = 15;
+export const TTL_MAX = 365 * 24 * 60;
 
 export function loginDeviceCookie(secure: boolean) {
   return secure ? '__Host-ff_ldev' : 'ff_ldev';

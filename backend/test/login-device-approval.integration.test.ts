@@ -229,20 +229,26 @@ describe('Sign-in devices approved by the restaurant Owner', () => {
     await owner
       .put('/api/auth/login-devices/settings')
       .set('Origin', ORIGIN)
-      .send({ ttlMinutes: 10 })
+      .send({ ttlMinutes: 365 * 24 * 60 })
       .expect(200);
+    for (const ttlMinutes of [14, 365 * 24 * 60 + 1])
+      await owner
+        .put('/api/auth/login-devices/settings')
+        .set('Origin', ORIGIN)
+        .send({ ttlMinutes })
+        .expect(400);
     await owner
       .put('/api/auth/login-devices/settings')
       .set('Origin', ORIGIN)
-      .send({ ttlMinutes: 1 })
-      .expect(400);
+      .send({ ttlMinutes: 15 })
+      .expect(200);
     const phone = ctx.agent();
     const first = await login(phone, tenant.slug, 'kassir').expect(403);
     const id = first.body.details.requestId as string;
     const nonce = (await list(owner)).devices.find(
       (d) => d.id === id,
     )!.requestNonce;
-    ctx.clock.offsetMs += 11 * 60_000;
+    ctx.clock.offsetMs += 16 * 60_000;
     try {
       const status = await phone
         .get(`/api/auth/login-device/status?requestId=${id}`)
@@ -268,7 +274,7 @@ describe('Sign-in devices approved by the restaurant Owner', () => {
         }),
       ).toBe(1);
     } finally {
-      ctx.clock.offsetMs -= 11 * 60_000;
+      ctx.clock.offsetMs -= 16 * 60_000;
     }
   });
 

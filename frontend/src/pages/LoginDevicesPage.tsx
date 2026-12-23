@@ -9,6 +9,7 @@ import {
   FormError,
   LoadingState,
   PageHeader,
+  SelectField,
   TextField,
   useConfirm,
   useToast,
@@ -16,6 +17,17 @@ import {
 import { t } from '../i18n';
 import { api, patch, post } from '../lib/api';
 import { formatDateTime } from '../lib/format';
+
+// Response time for a sign-in request: 15 minutes to 1 year (the server checks too).
+const TTL_MIN = 15;
+const TTL_MAX = 365 * 24 * 60;
+type TtlUnit = 'minute' | 'hour' | 'day';
+const TTL_UNIT: Record<TtlUnit, number> = { minute: 1, hour: 60, day: 1440 };
+function splitTtl(minutes: number): { value: number; unit: TtlUnit } {
+  if (minutes % 1440 === 0) return { value: minutes / 1440, unit: 'day' };
+  if (minutes % 60 === 0) return { value: minutes / 60, unit: 'hour' };
+  return { value: minutes, unit: 'minute' };
+}
 
 type LoginDevice = {
   id: string;
@@ -75,11 +87,16 @@ export function LoginDevicesPage() {
   const [renaming, setRenaming] = useState<LoginDevice | null>(null);
   const [name, setName] = useState('');
   const [ttl, setTtl] = useState('');
+  const [ttlUnit, setTtlUnit] = useState<TtlUnit>('minute');
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
 
   useEffect(() => {
-    if (query.data && ttl === '') setTtl(String(query.data.ttlMinutes));
+    if (query.data && ttl === '') {
+      const shown = splitTtl(query.data.ttlMinutes);
+      setTtl(String(shown.value));
+      setTtlUnit(shown.unit);
+    }
   }, [query.data, ttl]);
 
   if (query.isLoading) return <LoadingState />;
@@ -325,12 +342,21 @@ export function LoginDevicesPage() {
           className="row"
           onSubmit={async (event) => {
             event.preventDefault();
+            const ttlMinutes = Math.round(Number(ttl) * TTL_UNIT[ttlUnit]);
+            if (
+              !Number.isFinite(ttlMinutes) ||
+              ttlMinutes < TTL_MIN ||
+              ttlMinutes > TTL_MAX
+            ) {
+              toast(text.ttlRange, 'error');
+              return;
+            }
             await run(
               'ttl',
               () =>
                 api('/auth/login-devices/settings', {
                   method: 'PUT',
-                  body: { ttlMinutes: Number(ttl) },
+                  body: { ttlMinutes },
                 }),
               text.ttlSaved,
             );
@@ -340,12 +366,22 @@ export function LoginDevicesPage() {
             label={text.ttlLabel}
             hint={text.ttlHint}
             type="number"
-            min={5}
-            max={1440}
+            min={1}
+            max={Math.floor(TTL_MAX / TTL_UNIT[ttlUnit])}
+            step="any"
             value={ttl}
             onChange={(event) => setTtl(event.target.value)}
             required
           />
+          <SelectField
+            label={text.ttlUnitLabel}
+            value={ttlUnit}
+            onChange={(event) => setTtlUnit(event.target.value as TtlUnit)}
+          >
+            <option value="minute">{text.ttlUnits.minute}</option>
+            <option value="hour">{text.ttlUnits.hour}</option>
+            <option value="day">{text.ttlUnits.day}</option>
+          </SelectField>
           <Button type="submit" busy={busy === 'ttl'}>
             {text.save}
           </Button>
