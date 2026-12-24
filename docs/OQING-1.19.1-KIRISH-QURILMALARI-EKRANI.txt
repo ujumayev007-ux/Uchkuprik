@@ -1,0 +1,27 @@
+FastFood 1.19.1 — Kirish qurilmalari ekrani tuzatildi
+=======================================================
+
+Nima o‘zgardi
+-------------
+1. «Kirish qurilmalari» sahifasidagi kutilayotgan so‘rovlar jadvali planshet va
+   noutbuk ekranlarida (kengligi 1440 pikselgacha) endi kartochka ko‘rinishida
+   chiqadi. Har bir maydon nomi bilan yoziladi, «Tasdiqlash» va «Rad etish»
+   tugmalari doim ko‘rinib turadi (oldin ekrandan chiqib ketib, ko‘rinmay qolardi).
+2. Markaziy manzil (fastfood.azum.uz) orqali masofadan ulanish haqiqiy ulanishlar
+   bilan boshidan oxirigacha qo‘shimcha tekshirildi. Dastur ishlashida o‘zgarish yo‘q.
+
+Boshqa hamma narsa 1.19.0 dagidek qoladi: ma’lumotlar bazasi o‘zgarmaydi,
+yangi migratsiya yo‘q, parollar, litsenziya, sinov muddati va ruxsatlar o‘zgarmaydi.
+
+Yangilash tartibi
+-----------------
+1. Savdo tugagach (ochiq buyurtma qolmaganda) yangilang.
+2. Avval FastFood Server (Kassa kompyuteri) — FastFood-Server-Setup-1.19.1.exe.
+3. Keyin har bir Terminal kompyuteri — FastFood-Terminal-Setup-1.19.1.exe.
+4. Oxirida telefon/planshetlar — FastFood-Ofitsiant-1.19.1.apk.
+Fayllar xeshini SHA256SUMS.txt bilan solishtiring (PowerShell: Get-FileHash fayl.exe).
+
+Orqaga qaytarish
+----------------
+1.19.0 o‘rnatuvchisini qayta o‘rnatish kifoya — ma’lumotlar papkasi (FastFood-Data)
+o‘chirilmaydi va o‘zgartirilmaydi.
