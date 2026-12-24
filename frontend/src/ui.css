@@ -1684,3 +1684,49 @@ textarea {
   gap: 4px;
   margin-bottom: 4px;
 }
+
+/* Kirish qurilmalari: on laptops and tablets each request is a card, so the answer
+   buttons are always visible (no sideways scrolling). */
+@media (max-width: 1440px) {
+  .ld-table thead {
+    display: none;
+  }
+  .ld-table,
+  .ld-table tbody,
+  .ld-table tr,
+  .ld-table td {
+    display: block;
+    width: 100%;
+  }
+  .ld-table tr {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 8px 16px;
+    padding: 14px 16px;
+    border-bottom: 1px solid var(--line);
+  }
+  .ld-table td {
+    padding: 0;
+    border: 0;
+  }
+  .ld-table td::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--muted, #6b7280);
+    margin-bottom: 2px;
+  }
+  .ld-table td:last-child {
+    grid-column: 1 / -1;
+  }
+  .ld-table td:empty,
+  .ld-table td:has(> div:empty) {
+    display: none;
+  }
+  .ld-table td:last-child > div {
+    justify-content: flex-start !important;
+  }
+}

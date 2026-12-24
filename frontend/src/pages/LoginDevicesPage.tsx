@@ -233,7 +233,7 @@ export function LoginDevicesPage() {
   const row = (device: LoginDevice) => (
     <tr key={device.id}>
       {device.status === 'PENDING' && (
-        <td>
+        <td data-label={text.select}>
           {answerable(device) && (
             <input
               type="checkbox"
@@ -249,7 +249,7 @@ export function LoginDevicesPage() {
           )}
         </td>
       )}
-      <td>
+      <td data-label={text.employee}>
         <strong>{device.userName}</strong>
         <small className="muted block">{device.username}</small>
         {device.roles.length > 0 && (
@@ -258,7 +258,7 @@ export function LoginDevicesPage() {
           </small>
         )}
       </td>
-      <td>
+      <td data-label={text.device}>
         <span aria-hidden="true">{kindIcon(device.kind)} </span>
         {device.name}
         {device.id === data.currentDeviceId && (
@@ -284,8 +284,8 @@ export function LoginDevicesPage() {
           </small>
         )}
       </td>
-      <td>{device.lastIp ?? '—'}</td>
-      <td>
+      <td data-label={text.ip}>{device.lastIp ?? '—'}</td>
+      <td data-label={t.common.status}>
         <Badge tone={tone(device.status)}>
           {device.status === 'PENDING' && device.stage
             ? text.stage[device.stage]
@@ -307,19 +307,18 @@ export function LoginDevicesPage() {
           </small>
         )}
       </td>
-      <td>
+      <td data-label={text.lastUsed}>
         {device.status === 'APPROVED'
           ? `${formatDateTime(device.lastUsedAt)} · ${text.sessions}: ${device.activeSessions}`
           : formatDateTime(device.requestedAt)}
       </td>
-      <td>
+      <td data-label={t.common.actions}>
         <div
           style={{
             display: 'flex',
             flexWrap: 'wrap',
             justifyContent: 'flex-end',
             gap: 6,
-            minWidth: 200,
           }}
         >
           {answerable(device) && (
@@ -468,7 +467,7 @@ export function LoginDevicesPage() {
 
   const table = (rows: LoginDevice[], withSelect = false) => (
     <div className="table-wrap">
-      <table className="table">
+      <table className="table ld-table">
         <thead>
           <tr>
             {withSelect && <th>{text.select}</th>}
