@@ -195,7 +195,8 @@ await build({
     // A TEST build installs into its own folder so it never overwrites the working app.
     executableName: `${CASHIER ? 'FastFoodKassaServer' : 'FastFood'}${TEST ? 'Test' : ''}`,
     directories: {
-      output: join(here, out),
+      // DESKTOP_BUILD_OUT: an outside folder when the repo folder is locked (EPERM).
+      output: process.env.DESKTOP_BUILD_OUT || join(here, out),
       buildResources: join(here, 'build'),
     },
     files: [
