@@ -300,9 +300,20 @@ export const navItems: NavItem[] = [
     to: '/kirish-qurilmalari',
     label: t.loginDevices.nav,
     icon: '🔐',
-    // Only the restaurant Owner approves sign-ins from new computers and phones.
+    // The restaurant Owner, and Admins (users.manage) for their staff's requests.
     visible: (me) =>
-      me.tenantKind === 'BUSINESS' && me.roleKeys.includes('owner'),
+      me.tenantKind === 'BUSINESS' &&
+      (me.roleKeys.includes('owner') ||
+        me.permissions.includes('users.manage')),
+  },
+  {
+    to: '/yangilanishlar',
+    label: t.appUpdates.nav,
+    icon: '⬆',
+    visible: (me) =>
+      me.tenantKind === 'BUSINESS' &&
+      (me.roleKeys.includes('owner') ||
+        me.permissions.includes('settings.manage')),
   },
   {
     to: '/qurilmalar',
@@ -663,6 +674,8 @@ export function AppShell() {
 
   const logout = async () => {
     await post('/auth/logout').catch(() => undefined);
+    // Remote access through the central address: forget the chosen business too.
+    await post('/relay/exit').catch(() => undefined);
     client.setQueryData(meKey, null);
     client.clear();
     navigate(me.authMethod === 'PIN' ? '/pin' : '/kirish', { replace: true });
@@ -852,11 +865,13 @@ export function AppShell() {
           <AppUpdateBanner />
           <BillingBanner me={me} />
           <ControlBanner me={me} />
-          {me.tenantKind === 'BUSINESS' && me.roleKeys.includes('owner') && (
-            <LoginDevicesBanner
-              onOpen={() => navigate('/kirish-qurilmalari')}
-            />
-          )}
+          {me.tenantKind === 'BUSINESS' &&
+            (me.roleKeys.includes('owner') ||
+              me.permissions.includes('users.manage')) && (
+              <LoginDevicesBanner
+                onOpen={() => navigate('/kirish-qurilmalari')}
+              />
+            )}
           {me.tenantKind === 'BUSINESS' && me.roleKeys.includes('owner') && (
             <AgreementBanner />
           )}

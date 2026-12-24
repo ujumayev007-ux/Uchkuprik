@@ -1,0 +1,74 @@
+FastFood 1.19.0 — nima yangilik
+================================
+
+1. Hisob balansi Admin panelida
+   - Owner kiritgan to‘lov endi restoran Admin panelida ko‘rinadi: Bosh sahifa va
+     «Obuna» sahifasida «Hisob balansi» kartasi.
+   - Ko‘rsatiladi: joriy balans, oylik tarif, keyingi yechim sanasi, balans
+     yetadigan oylar va tarix (sana-vaqt, summa, izoh, qoldiq).
+   - Sabab: oldin markaziy server balansni restoran serveriga umuman yubormas edi.
+     Endi har daqiqadagi imzolangan aloqada yuboriladi; eski javob yangisining
+     ustiga yozilmaydi. «Yangilash» tugmasi markazdan darhol so‘raydi.
+   - Faqat restoran egasi va moliya/sozlama huquqi borlar ko‘radi.
+
+2. Yangi qurilmadan kirish: Admin → Owner (ikki bosqich)
+   - Holatlar: Tasdiq kutilmoqda, Admin tasdig‘i kutilmoqda, Owner tasdig‘i
+     kutilmoqda, Tasdiqlandi, Rad etildi, Muddati tugadi, Qurilma bloklangan.
+   - Avval restoran Admini (xodimlarni boshqarish huquqi bilan) tasdiqlaydi, keyin
+     restoran egasi. Owner sozlaydi: har doim Owner ham tasdiqlaydi / faqat
+     tanlangan rollar uchun / faqat masofaviy kirishda.
+   - Admin faqat o‘z bosqichidagi so‘rovlarga javob beradi; Owner qurilmalarini
+     ko‘rmaydi va sozlamalarni o‘zgartira olmaydi. Har bir qaror alohida audit
+     jurnaliga yoziladi (rollar bilan).
+   - Owner: bloklash/blokdan chiqarish, nom va izoh, sabab bilan rad etish,
+     bir nechta so‘rovni birdan tasdiqlash/rad etish.
+   - So‘rov muddati: 15 daqiqadan 1 yilgacha (525 600 daqiqa), sukut bo‘yicha
+     30 daqiqa. Muddati o‘tgan, rad etilgan, eski yoki qayta yuborilgan so‘rov
+     kirishga ruxsat bermaydi.
+
+3. Owner paneli → «Akkauntlar»
+   - Barcha restoranlar xodimlari: login, xodim, rol, restoran, holat, kirish
+     qurilmalari. Qidirish va filtrlar, CSV eksport (parolsiz, PINsiz, xeshsiz).
+   - Parolni tiklash: bir martalik vaqtinchalik parol faqat o‘sha zahoti bir marta
+     ko‘rsatiladi, hech qayerda saqlanmaydi. Restoran serveriga faqat uning xeshi
+     boradi; xodim birinchi kirishda yangi parol o‘rnatadi.
+   - Seanslarni tugatish, sabab bilan o‘chirib qo‘yish / tiklash (oxirgi restoran
+     egasini o‘chirib bo‘lmaydi), qulfdan chiqarish, qurilmani bekor qilish /
+     bloklash / qayta so‘rashga ruxsat, kirishlar tarixi.
+   - MUHIM: mavjud parollarni hech kim — na Owner, na Admin — ko‘ra olmaydi.
+
+4. Masofaviy kirish (fastfood.azum.uz orqali)
+   - Ikki kalit kerak: restoran egasi (Admin → Kirish qurilmalari → Masofaviy
+     kirish) va Owner (Owner paneli → Qurilmalar → «Masofaviy kirish», biznes
+     kodi bilan).
+   - Restoran serveri internetga port ochmaydi: markazga imzolangan chiquvchi
+     aloqa o‘rnatadi. Masofadan kirgan har bir yangi qurilma restoran egasining
+     tasdig‘ini kutadi; avtomatik tasdiq yo‘q.
+   - Internet yo‘q bo‘lsa yoki masofaviy kirish o‘chirilsa, mahalliy ish to‘xtamaydi.
+   - Masofadan kirishda jonli yangilanish (realtime) o‘rniga sahifalar davriy
+     yangilanadi.
+
+5. «Versiya va yangilanishlar» sahifasi (Admin)
+   - Server, Terminal, Android ilova va paneldagi o‘rnatilgan va eng so‘nggi
+     versiyalar, chiqarilgan sana, holat, «Yangilanishni tekshirish».
+   - Terminal o‘zini o‘zi yangilaydi: imzo va SHA-256 tekshiriladi, yuklash
+     jarayoni foizda ko‘rinadi. Terminal hech qachon serverdan yangi bo‘lmaydi.
+   - Server ochiq buyurtma bo‘lsa yangilanmaydi; o‘rnatuvchi oldin zaxira oladi.
+   - Yangilash tartibi, xato bo‘lsa nima qilish va internetsiz qo‘lda yangilash
+     yo‘riqnomasi sahifada yozilgan.
+
+6. Mijoz shartnomasi (versiya 2026-12-24)
+   - Yangi bandlar: Owner hisoblarni boshqaradi va kirishni tiklaydi, lekin mavjud
+     parollarni ko‘ra olmaydi; masofaviy kirish tartibi. Restoran egasi yangi
+     matnni bir marta qayta qabul qiladi.
+
+Yangilash tartibi
+-----------------
+1. Savdo tugagach: FastFood Server (Kassa kompyuteri) — o‘rnatuvchi o‘zi zaxira oladi.
+2. Keyin har bir FastFood Terminal kompyuteri.
+3. Oxirida Android ilova (APK).
+
+Orqaga qaytarish
+----------------
+Eski versiya o‘rnatuvchisini qayta o‘rnating va yangilashdan oldingi zaxirani
+(FastFood-Data\backups) tiklang. Ma’lumotlar papkasi o‘rnatishda o‘chirilmaydi.

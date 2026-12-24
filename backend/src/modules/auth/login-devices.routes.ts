@@ -6,10 +6,13 @@ import { AppError, errors, parse } from '../../http/errors.js';
 import { sha256 } from '../../lib/crypto.js';
 import { messages } from '../../messages.js';
 import { audit } from '../audit/audit.js';
+import { randomUUID } from 'node:crypto';
 import {
+  ADMIN_APPROVER_PERMISSION,
   TTL_MAX,
   TTL_MIN,
   loginDeviceCookie,
+  ownerApprovalRequired,
   ownerView,
   publicRequest,
 } from './login-devices.js';
@@ -82,38 +85,82 @@ export function loginDevicesRouter(services: Services) {
     res.json(publicRequest(device, now()));
   });
 
-  // --- Owner ---
+  // --- Admin and restaurant owner ---
+
+  type Viewer = 'owner' | 'admin';
+  /** Owner: every device. Admin (users.manage): devices of non-owner staff only. */
+  const viewerOf = (auth: AuthContext): Viewer => {
+    if (auth.tenantKind !== 'BUSINESS')
+      throw new AppError(403, 'OWNER_ONLY', 'loginDeviceOwnerOnly');
+    if (auth.roleKeys.includes('owner')) return 'owner';
+    if (auth.permissions.has(ADMIN_APPROVER_PERMISSION)) return 'admin';
+    throw new AppError(403, 'OWNER_ONLY', 'loginDeviceOwnerOnly');
+  };
+  const notYours = () =>
+    new AppError(403, 'NOT_YOUR_REQUEST', 'loginDeviceNotYours');
+  // Rows an Admin may see and answer: staff who are not owners, never the Admin's own.
+  const adminScope = (auth: AuthContext) => ({
+    userId: { not: auth.userId },
+    user: { roles: { none: { role: { systemKey: 'owner' } } } },
+  });
+  const scopeFor = (auth: AuthContext, viewer: Viewer) =>
+    viewer === 'owner' ? {} : adminScope(auth);
+  const reasonSchema = z.string().trim().max(300).optional();
+
   router.get(
     '/auth/login-devices/pending',
     requireAuth(),
     async (_req, res) => {
       const auth = getAuth(res);
-      requireOwner(auth);
+      const viewer = viewerOf(auth);
       const pending = await db.loginDevice.count({
         where: {
           tenantId: auth.tenantId,
           status: 'PENDING',
           expiresAt: { gt: now() },
+          ...(viewer === 'admin'
+            ? { ...adminScope(auth), stage: 'ADMIN' }
+            : {}),
         },
       });
-      res.json({ pending });
+      res.json({ pending, viewer });
     },
   );
 
   router.get('/auth/login-devices', requireAuth(), async (req, res) => {
     const auth = getAuth(res);
-    requireOwner(auth);
+    const viewer = viewerOf(auth);
     await expireOld(auth.tenantId, req);
-    const [devices, tenant] = await Promise.all([
+    const [devices, tenant, roles] = await Promise.all([
       db.loginDevice.findMany({
-        where: { tenantId: auth.tenantId },
-        include: { user: { select: { displayName: true, username: true } } },
+        where: { tenantId: auth.tenantId, ...scopeFor(auth, viewer) },
+        include: {
+          user: {
+            select: {
+              displayName: true,
+              username: true,
+              roles: {
+                select: { role: { select: { name: true, systemKey: true } } },
+              },
+            },
+          },
+        },
         orderBy: [{ requestedAt: 'desc' }, { createdAt: 'desc' }],
         take: 500,
       }),
       db.tenant.findUniqueOrThrow({
         where: { id: auth.tenantId },
-        select: { loginApprovalTtlMinutes: true },
+        select: {
+          loginApprovalTtlMinutes: true,
+          loginOwnerApproval: true,
+          loginOwnerRoleIds: true,
+          remoteAccess: true,
+        },
+      }),
+      db.role.findMany({
+        where: { tenantId: auth.tenantId },
+        select: { id: true, name: true, systemKey: true },
+        orderBy: { name: 'asc' },
       }),
     ]);
     const sessions = await db.session.groupBy({
@@ -135,7 +182,16 @@ export function loginDevicesRouter(services: Services) {
       select: { loginDeviceId: true },
     });
     res.json({
+      viewer,
       ttlMinutes: tenant.loginApprovalTtlMinutes,
+      ttlMin: TTL_MIN,
+      ttlMax: TTL_MAX,
+      policy: {
+        ownerApproval: tenant.loginOwnerApproval,
+        ownerRoleIds: tenant.loginOwnerRoleIds,
+        remoteAccess: tenant.remoteAccess,
+      },
+      roles: roles.filter((role) => role.systemKey !== 'owner'),
       currentDeviceId: current?.loginDeviceId ?? null,
       devices: devices.map((device) =>
         ownerView(device, now(), active.get(device.id) ?? 0),
@@ -143,7 +199,136 @@ export function loginDevicesRouter(services: Services) {
     });
   });
 
-  const decision = z.object({ requestNonce: z.uuid() });
+  const decision = z.object({
+    requestNonce: z.uuid(),
+    reason: reasonSchema,
+  });
+
+  /**
+   * One answer to one request (the nonce): an old link or a repeated click changes
+   * nothing. The owner's approval completes any stage; an Admin's approval completes
+   * the ADMIN stage and, when the policy asks for it, hands the request to the owner
+   * (new nonce, new answer time). Approving a device never changes the employee's roles.
+   */
+  async function approve(
+    req: Request,
+    auth: AuthContext,
+    viewer: Viewer,
+    id: string,
+    requestNonce: string,
+    reason: string | undefined,
+  ) {
+    return db.$transaction(async (tx) => {
+      const device = await tx.loginDevice.findFirst({
+        where: {
+          id,
+          tenantId: auth.tenantId,
+          status: 'PENDING',
+          requestNonce,
+          expiresAt: { gt: now() },
+        },
+        include: {
+          user: {
+            select: {
+              username: true,
+              roles: {
+                select: { role: { select: { name: true, systemKey: true } } },
+              },
+            },
+          },
+        },
+      });
+      if (!device) throw stale();
+      const ownerUser = device.user.roles.some(
+        (row) => row.role.systemKey === 'owner',
+      );
+      const roles = device.user.roles.map((row) => row.role.name);
+      if (viewer === 'admin') {
+        if (
+          (device.stage ?? 'OWNER') !== 'ADMIN' ||
+          ownerUser ||
+          device.userId === auth.userId
+        )
+          throw notYours();
+        if (await ownerApprovalRequired(tx, device)) {
+          const tenant = await tx.tenant.findUniqueOrThrow({
+            where: { id: auth.tenantId },
+            select: { loginApprovalTtlMinutes: true },
+          });
+          const changed = await tx.loginDevice.updateMany({
+            where: { id, status: 'PENDING', requestNonce },
+            data: {
+              stage: 'OWNER',
+              adminApprovedAt: now(),
+              adminApprovedById: auth.userId,
+              decisionReason: reason ?? null,
+              requestNonce: randomUUID(),
+              expiresAt: new Date(
+                now().getTime() + tenant.loginApprovalTtlMinutes * 60_000,
+              ),
+            },
+          });
+          if (!changed.count) throw stale();
+          await audit(tx, req, {
+            tenantId: auth.tenantId,
+            actorUserId: auth.userId,
+            action: 'auth.device.admin_approve',
+            entityType: 'login_device',
+            entityId: id,
+            data: {
+              userId: device.userId,
+              username: device.user.username,
+              device: device.name,
+              ip: device.lastIp,
+              remote: device.remote,
+              // The employee's roles as confirmed; the approval changes none of them.
+              roles,
+              next: 'OWNER',
+              ...(reason ? { reason } : {}),
+            },
+          });
+          return 'OWNER' as const;
+        }
+      }
+      const changed = await tx.loginDevice.updateMany({
+        where: { id, status: 'PENDING', requestNonce },
+        data: {
+          status: 'APPROVED',
+          approvedAt: now(),
+          approvedVia: viewer,
+          decidedAt: now(),
+          decidedById: auth.userId,
+          requestNonce: null,
+          stage: null,
+          decisionReason: reason ?? null,
+          revokedAt: null,
+          ...(viewer === 'admin'
+            ? { adminApprovedAt: now(), adminApprovedById: auth.userId }
+            : {}),
+        },
+      });
+      if (!changed.count) throw stale();
+      await audit(tx, req, {
+        tenantId: auth.tenantId,
+        actorUserId: auth.userId,
+        action: 'auth.device.approve',
+        entityType: 'login_device',
+        entityId: id,
+        data: {
+          userId: device.userId,
+          username: device.user.username,
+          device: device.name,
+          kind: device.kind,
+          ip: device.lastIp,
+          remote: device.remote,
+          by: viewer,
+          roles,
+          ...(reason ? { reason } : {}),
+        },
+      });
+      return 'APPROVED' as const;
+    });
+  }
 
   router.post(
     '/auth/login-devices/:id/approve',
@@ -151,92 +336,144 @@ export function loginDevicesRouter(services: Services) {
     requireRecentAuth(services),
     async (req, res) => {
       const auth = getAuth(res);
-      requireOwner(auth);
+      const viewer = viewerOf(auth);
       const id = parse(z.uuid(), req.params.id);
-      const { requestNonce } = parse(decision, req.body);
-      await db.$transaction(async (tx) => {
-        // One answer per request: an old link or a repeated click changes nothing.
-        const changed = await tx.loginDevice.updateMany({
-          where: {
-            id,
-            tenantId: auth.tenantId,
-            status: 'PENDING',
-            requestNonce,
-            expiresAt: { gt: now() },
-          },
-          data: {
-            status: 'APPROVED',
-            approvedAt: now(),
-            approvedVia: 'owner',
-            decidedAt: now(),
-            decidedById: auth.userId,
-            requestNonce: null,
-            revokedAt: null,
-          },
-        });
-        if (!changed.count) throw stale();
-        const device = await tx.loginDevice.findUniqueOrThrow({
-          where: { id },
-        });
-        await audit(tx, req, {
-          tenantId: auth.tenantId,
-          actorUserId: auth.userId,
-          action: 'auth.device.approve',
-          entityType: 'login_device',
-          entityId: id,
-          data: {
-            userId: device.userId,
-            device: device.name,
-            kind: device.kind,
-            ip: device.lastIp,
-          },
-        });
+      const { requestNonce, reason } = parse(decision, req.body);
+      const result = await approve(req, auth, viewer, id, requestNonce, reason);
+      res.json({
+        ok: true,
+        status: result === 'OWNER' ? 'PENDING' : 'APPROVED',
+        stage: result === 'OWNER' ? 'OWNER' : null,
       });
-      res.json({ ok: true });
     },
   );
+
+  async function reject(
+    req: Request,
+    auth: AuthContext,
+    viewer: Viewer,
+    id: string,
+    requestNonce: string,
+    reason: string | undefined,
+  ) {
+    await db.$transaction(async (tx) => {
+      const device = await tx.loginDevice.findFirst({
+        where: {
+          id,
+          tenantId: auth.tenantId,
+          status: 'PENDING',
+          requestNonce,
+          ...scopeFor(auth, viewer),
+        },
+      });
+      if (!device) throw stale();
+      if (viewer === 'admin' && (device.stage ?? 'OWNER') !== 'ADMIN')
+        throw notYours();
+      const changed = await tx.loginDevice.updateMany({
+        where: { id, status: 'PENDING', requestNonce },
+        data: {
+          status: 'REJECTED',
+          decidedAt: now(),
+          decidedById: auth.userId,
+          requestNonce: null,
+          stage: null,
+          decisionReason: reason ?? null,
+        },
+      });
+      if (!changed.count) throw stale();
+      await audit(tx, req, {
+        tenantId: auth.tenantId,
+        actorUserId: auth.userId,
+        action: 'auth.device.reject',
+        entityType: 'login_device',
+        entityId: id,
+        data: {
+          userId: device.userId,
+          device: device.name,
+          ip: device.lastIp,
+          remote: device.remote,
+          by: viewer,
+          ...(reason ? { reason } : {}),
+        },
+      });
+    });
+  }
 
   router.post(
     '/auth/login-devices/:id/reject',
     requireAuth(),
     async (req, res) => {
       const auth = getAuth(res);
-      requireOwner(auth);
+      const viewer = viewerOf(auth);
       const id = parse(z.uuid(), req.params.id);
-      const { requestNonce } = parse(decision, req.body);
-      await db.$transaction(async (tx) => {
-        const changed = await tx.loginDevice.updateMany({
-          where: {
-            id,
-            tenantId: auth.tenantId,
-            status: 'PENDING',
-            requestNonce,
-          },
-          data: {
-            status: 'REJECTED',
-            decidedAt: now(),
-            decidedById: auth.userId,
-            requestNonce: null,
-          },
-        });
-        if (!changed.count) throw stale();
-        const device = await tx.loginDevice.findUniqueOrThrow({
-          where: { id },
-        });
-        await audit(tx, req, {
-          tenantId: auth.tenantId,
-          actorUserId: auth.userId,
-          action: 'auth.device.reject',
-          entityType: 'login_device',
-          entityId: id,
-          data: {
-            userId: device.userId,
-            device: device.name,
-            ip: device.lastIp,
-          },
-        });
-      });
+      const { requestNonce, reason } = parse(decision, req.body);
+      await reject(req, auth, viewer, id, requestNonce, reason);
       res.json({ ok: true });
+    },
+  );
+
+  // Several clearly selected requests at once; each one is answered (and audited) on
+  // its own, with the same checks as a single answer. Failures are reported per row.
+  router.post(
+    '/auth/login-devices/bulk',
+    requireAuth(),
+    requireRecentAuth(services),
+    async (req, res) => {
+      const auth = getAuth(res);
+      const viewer = viewerOf(auth);
+      const input = parse(
+        z.object({
+          action: z.enum(['approve', 'reject']),
+          reason: reasonSchema,
+          items: z
+            .array(z.object({ id: z.uuid(), requestNonce: z.uuid() }))
+            .min(1)
+            .max(50),
+        }),
+        req.body,
+      );
+      const results: {
+        id: string;
+        ok: boolean;
+        status?: string;
+        code?: string;
+      }[] = [];
+      for (const item of input.items) {
+        try {
+          if (input.action === 'approve') {
+            const result = await approve(
+              req,
+              auth,
+              viewer,
+              item.id,
+              item.requestNonce,
+              input.reason,
+            );
+            results.push({
+              id: item.id,
+              ok: true,
+              status: result === 'OWNER' ? 'PENDING' : 'APPROVED',
+            });
+          } else {
+            await reject(
+              req,
+              auth,
+              viewer,
+              item.id,
+              item.requestNonce,
+              input.reason,
+            );
+            results.push({ id: item.id, ok: true, status: 'REJECTED' });
+          }
+        } catch (error) {
+          results.push({
+            id: item.id,
+            ok: false,
+            code: error instanceof AppError ? error.code : 'ERROR',
+          });
+        }
+      }
+      res.json({ results });
     },
   );
 
@@ -260,16 +497,26 @@ export function loginDevicesRouter(services: Services) {
     requireRecentAuth(services),
     async (req, res) => {
       const auth = getAuth(res);
-      requireOwner(auth);
+      const viewer = viewerOf(auth);
       const id = parse(z.uuid(), req.params.id);
+      const { reason } = parse(
+        z.object({ reason: reasonSchema }),
+        req.body ?? {},
+      );
       const ended = await db.$transaction(async (tx) => {
         const changed = await tx.loginDevice.updateMany({
-          where: { id, tenantId: auth.tenantId, status: 'APPROVED' },
+          where: {
+            id,
+            tenantId: auth.tenantId,
+            status: 'APPROVED',
+            ...scopeFor(auth, viewer),
+          },
           data: {
             status: 'REVOKED',
             revokedAt: now(),
             decidedAt: now(),
             decidedById: auth.userId,
+            decisionReason: reason ?? null,
           },
         });
         if (!changed.count) throw errors.notFound();
@@ -285,7 +532,11 @@ export function loginDevicesRouter(services: Services) {
           action: 'auth.device.revoke',
           entityType: 'login_device',
           entityId: id,
-          data: { sessionsEnded: count },
+          data: {
+            sessionsEnded: count,
+            by: viewer,
+            ...(reason ? { reason } : {}),
+          },
         });
         return count;
       });
@@ -299,11 +550,11 @@ export function loginDevicesRouter(services: Services) {
     requireRecentAuth(services),
     async (req, res) => {
       const auth = getAuth(res);
-      requireOwner(auth);
+      const viewer = viewerOf(auth);
       const id = parse(z.uuid(), req.params.id);
       const ended = await db.$transaction(async (tx) => {
         const device = await tx.loginDevice.findFirst({
-          where: { id, tenantId: auth.tenantId },
+          where: { id, tenantId: auth.tenantId, ...scopeFor(auth, viewer) },
           select: { id: true },
         });
         if (!device) throw errors.notFound();
@@ -319,7 +570,54 @@ export function loginDevicesRouter(services: Services) {
           action: 'auth.device.end_sessions',
           entityType: 'login_device',
           entityId: id,
-          data: { sessionsEnded: count },
+          data: { sessionsEnded: count, by: viewer },
+        });
+        return count;
+      });
+      res.json({ ok: true, sessionsEnded: ended });
+    },
+  );
+
+  // Owner only: a blocked device never asks again until it is unblocked.
+  router.post(
+    '/auth/login-devices/:id/block',
+    requireAuth(),
+    requireRecentAuth(services),
+    async (req, res) => {
+      const auth = getAuth(res);
+      requireOwner(auth);
+      const id = parse(z.uuid(), req.params.id);
+      const { reason } = parse(
+        z.object({ reason: reasonSchema }),
+        req.body ?? {},
+      );
+      const ended = await db.$transaction(async (tx) => {
+        const changed = await tx.loginDevice.updateMany({
+          where: { id, tenantId: auth.tenantId, status: { not: 'BLOCKED' } },
+          data: {
+            status: 'BLOCKED',
+            revokedAt: now(),
+            decidedAt: now(),
+            decidedById: auth.userId,
+            requestNonce: null,
+            stage: null,
+            decisionReason: reason ?? null,
+          },
+        });
+        if (!changed.count) throw errors.notFound();
+        const count = await endSessions(
+          tx,
+          auth.tenantId,
+          id,
+          'login_device_blocked',
+        );
+        await audit(tx, req, {
+          tenantId: auth.tenantId,
+          actorUserId: auth.userId,
+          action: 'auth.device.block',
+          entityType: 'login_device',
+          entityId: id,
+          data: { sessionsEnded: count, ...(reason ? { reason } : {}) },
         });
         return count;
       });
@@ -329,16 +627,28 @@ export function loginDevicesRouter(services: Services) {
 
   router.patch('/auth/login-devices/:id', requireAuth(), async (req, res) => {
     const auth = getAuth(res);
-    requireOwner(auth);
+    const viewer = viewerOf(auth);
     const id = parse(z.uuid(), req.params.id);
-    const { name } = parse(
-      z.object({ name: z.string().trim().min(1).max(80) }),
+    const input = parse(
+      z.object({
+        name: z.string().trim().min(1).max(80).optional(),
+        // The owner's own note about this device.
+        ownerNote: z.string().trim().max(300).nullable().optional(),
+      }),
       req.body,
     );
+    if (input.ownerNote !== undefined) requireOwner(auth);
+    if (input.name === undefined && input.ownerNote === undefined)
+      throw errors.validation([{ path: 'name' }]);
     await db.$transaction(async (tx) => {
       const changed = await tx.loginDevice.updateMany({
-        where: { id, tenantId: auth.tenantId },
-        data: { name },
+        where: { id, tenantId: auth.tenantId, ...scopeFor(auth, viewer) },
+        data: {
+          ...(input.name !== undefined ? { name: input.name } : {}),
+          ...(input.ownerNote !== undefined
+            ? { ownerNote: input.ownerNote || null }
+            : {}),
+        },
       });
       if (!changed.count) throw errors.notFound();
       await audit(tx, req, {
@@ -347,25 +657,34 @@ export function loginDevicesRouter(services: Services) {
         action: 'auth.device.rename',
         entityType: 'login_device',
         entityId: id,
-        data: { name },
+        data: {
+          ...(input.name !== undefined ? { name: input.name } : {}),
+          ...(input.ownerNote !== undefined ? { note: true } : {}),
+        },
       });
     });
     res.json({ ok: true });
   });
 
-  // A rejected device may ask again: the record stays (history, and an Owner device
-  // once approved never counts as "the first owner device" again), marked EXPIRED so
-  // the next sign-in there creates a new request. Revoked and expired ones ask anyway.
+  // A rejected device may ask again (and a blocked one, by the owner only): the record
+  // stays (history, and an Owner device once approved never counts as "the first owner
+  // device" again), marked EXPIRED so the next sign-in there creates a new request.
   router.post(
     '/auth/login-devices/:id/reopen',
     requireAuth(),
     async (req, res) => {
       const auth = getAuth(res);
-      requireOwner(auth);
+      const viewer = viewerOf(auth);
       const id = parse(z.uuid(), req.params.id);
       await db.$transaction(async (tx) => {
         const device = await tx.loginDevice.findFirst({
-          where: { id, tenantId: auth.tenantId, status: 'REJECTED' },
+          where: {
+            id,
+            tenantId: auth.tenantId,
+            status:
+              viewer === 'owner' ? { in: ['REJECTED', 'BLOCKED'] } : 'REJECTED',
+            ...scopeFor(auth, viewer),
+          },
         });
         if (!device) throw errors.notFound();
         await tx.loginDevice.update({
@@ -379,10 +698,13 @@ export function loginDevicesRouter(services: Services) {
         await audit(tx, req, {
           tenantId: auth.tenantId,
           actorUserId: auth.userId,
-          action: 'auth.device.reopen',
+          action:
+            device.status === 'BLOCKED'
+              ? 'auth.device.unblock'
+              : 'auth.device.reopen',
           entityType: 'login_device',
           entityId: id,
-          data: { userId: device.userId, device: device.name },
+          data: { userId: device.userId, device: device.name, by: viewer },
         });
       });
       res.json({ ok: true });
@@ -395,22 +717,50 @@ export function loginDevicesRouter(services: Services) {
     async (req, res) => {
       const auth = getAuth(res);
       requireOwner(auth);
-      const { ttlMinutes } = parse(
-        z.object({ ttlMinutes: z.number().int().min(TTL_MIN).max(TTL_MAX) }),
+      const input = parse(
+        z.object({
+          ttlMinutes: z.number().int().min(TTL_MIN).max(TTL_MAX).optional(),
+          ownerApproval: z.enum(['ALL', 'ROLES', 'REMOTE_ONLY']).optional(),
+          ownerRoleIds: z.array(z.uuid()).max(50).optional(),
+          remoteAccess: z.boolean().optional(),
+        }),
         req.body,
       );
       await db.$transaction(async (tx) => {
+        if (input.ownerRoleIds?.length) {
+          const found = await tx.role.count({
+            where: { tenantId: auth.tenantId, id: { in: input.ownerRoleIds } },
+          });
+          if (found !== new Set(input.ownerRoleIds).size)
+            throw errors.validation([{ path: 'ownerRoleIds' }]);
+        }
         await tx.tenant.update({
           where: { id: auth.tenantId },
-          data: { loginApprovalTtlMinutes: ttlMinutes },
+          data: {
+            ...(input.ttlMinutes !== undefined
+              ? { loginApprovalTtlMinutes: input.ttlMinutes }
+              : {}),
+            ...(input.ownerApproval !== undefined
+              ? { loginOwnerApproval: input.ownerApproval }
+              : {}),
+            ...(input.ownerRoleIds !== undefined
+              ? { loginOwnerRoleIds: [...new Set(input.ownerRoleIds)] }
+              : {}),
+            ...(input.remoteAccess !== undefined
+              ? { remoteAccess: input.remoteAccess }
+              : {}),
+          },
         });
         await audit(tx, req, {
           tenantId: auth.tenantId,
           actorUserId: auth.userId,
-          action: 'auth.device.settings',
+          action:
+            input.remoteAccess !== undefined
+              ? 'auth.remote.settings'
+              : 'auth.device.settings',
           entityType: 'tenant',
           entityId: auth.tenantId,
-          data: { ttlMinutes },
+          data: input,
         });
       });
       res.json({ ok: true });

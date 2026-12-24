@@ -14,7 +14,10 @@ const POLL_MS = 4000;
 
 type DeviceRequest = {
   requestId: string;
-  status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'EXPIRED' | 'REVOKED';
+  status:
+    'PENDING' | 'APPROVED' | 'REJECTED' | 'EXPIRED' | 'REVOKED' | 'BLOCKED';
+  stage?: 'ADMIN' | 'OWNER' | null;
+  remote?: boolean;
   deviceName: string;
   expiresAt: string | null;
 };
@@ -50,6 +53,14 @@ export function LoginPage() {
     if (usesPinShell() && shellKind() !== 'universal' && pinDevice.data)
       navigate('/pin', { replace: true });
   }, [pinDevice.data, navigate]);
+  // On the central address (fastfood.azum.uz) a restaurant is reached through its
+  // server's remote-access link, when its Owner switched that on.
+  const health = useQuery({
+    queryKey: ['health-live'],
+    queryFn: () => api<{ central?: boolean }>('/health/live'),
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
   const [tenant, setTenant] = useState(rememberedTenant);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -64,6 +75,17 @@ export function LoginPage() {
     setBusy(true);
     setError(null);
     try {
+      if (health.data?.central)
+        await post('/relay/select', {
+          code: tenant.trim().toLowerCase(),
+        }).catch(async (caught) => {
+          // No remote link for this code: sign in on the central server as before.
+          if (caught instanceof ApiError && caught.status < 500) {
+            await post('/relay/exit').catch(() => undefined);
+            return;
+          }
+          throw caught;
+        });
       await post('/auth/login', { tenant, username, password });
       setWaiting(null);
       try {
@@ -83,6 +105,12 @@ export function LoginPage() {
         setNotice(null);
         return;
       }
+      if (caught instanceof ApiError && caught.code === 'DEVICE_BLOCKED') {
+        setWaiting(null);
+        setPassword('');
+        setNotice(text.blockedNow);
+        return;
+      }
       setWaiting(null);
       setError(caught);
       setPassword('');
@@ -90,7 +118,7 @@ export function LoginPage() {
       setBusy(false);
       resubmitting.current = false;
     }
-  }, [tenant, username, password, client, navigate]);
+  }, [tenant, username, password, client, navigate, health.data]);
 
   useEffect(() => {
     if (!waiting) return;
@@ -105,6 +133,23 @@ export function LoginPage() {
           resubmitting.current = true;
           setNotice(text.approvedNow);
           void signIn();
+        } else if (state.status === 'PENDING') {
+          // The Admin may have passed the request on to the Owner: show the new stage.
+          setWaiting((current) =>
+            current &&
+            (current.stage !== state.stage ||
+              current.expiresAt !== state.expiresAt)
+              ? {
+                  ...current,
+                  stage: state.stage ?? null,
+                  expiresAt: state.expiresAt,
+                }
+              : current,
+          );
+        } else if (state.status === 'BLOCKED') {
+          setWaiting(null);
+          setPassword('');
+          setNotice(text.blockedNow);
         } else if (state.status === 'REJECTED') {
           setWaiting(null);
           setPassword('');
@@ -133,6 +178,12 @@ export function LoginPage() {
       >
         <div className="stack" role="status" aria-live="polite">
           <p>{text.waitingText.replace('{device}', waiting.deviceName)}</p>
+          {waiting.stage && text.waitingStage[waiting.stage] && (
+            <p>
+              <strong>{text.waitingStage[waiting.stage]}</strong>
+            </p>
+          )}
+          {waiting.remote && <p className="muted">{text.waitingRemote}</p>}
           {waiting.expiresAt && (
             <p className="muted">
               {text.waitingUntil.replace(

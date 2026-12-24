@@ -1675,3 +1675,12 @@ textarea {
   margin: 2px 4px 2px 0;
   white-space: normal;
 }
+
+/* Compact vertical list (Owner → Akkauntlar device rows and action buttons). */
+.stack-xs {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  margin-bottom: 4px;
+}

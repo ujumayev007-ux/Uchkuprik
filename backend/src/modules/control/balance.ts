@@ -24,8 +24,7 @@ export type BillingState = 'OFF' | 'OK' | 'LOW' | 'GRACE' | 'BLOCKED';
 export const topUpPresets = [150_000, 200_000, 300_000] as const;
 
 /** End of a calendar day in Tashkent (UTC+5). */
-const endOfDay = (date: Date) =>
-  new Date(`${day(date)}T23:59:59.999+05:00`);
+const endOfDay = (date: Date) => new Date(`${day(date)}T23:59:59.999+05:00`);
 const day = (date: Date) =>
   new Date(date.getTime() + 5 * 3_600_000).toISOString().slice(0, 10);
 
@@ -63,7 +62,10 @@ export function billingView(customer: ControlCustomer, at: Date) {
 async function billedLicense(tx: Tx, customerId: string) {
   return tx.controlLicense.findFirst({
     where: { customerId, status: 'ACTIVE' },
-    orderBy: [{ trialHours: { sort: 'asc', nulls: 'first' } }, { createdAt: 'desc' }],
+    orderBy: [
+      { trialHours: { sort: 'asc', nulls: 'first' } },
+      { createdAt: 'desc' },
+    ],
   });
 }
 
@@ -71,7 +73,8 @@ async function billedLicense(tx: Tx, customerId: string) {
 async function extendLicense(tx: Tx, customerId: string, until: Date) {
   const license = await billedLicense(tx, customerId);
   if (!license) return null;
-  if (license.expiresAt >= until && license.trialHours === null) return license.expiresAt;
+  if (license.expiresAt >= until && license.trialHours === null)
+    return license.expiresAt;
   await tx.controlLicense.update({
     where: { id: license.id },
     data: { expiresAt: until, trialHours: null, renewedAt: new Date() },
@@ -150,8 +153,12 @@ export async function settleCustomer(
   if (due <= at) {
     // Unpaid charge date: grace days, then the licence ends.
     state = at < endOfDay(graceEnd) ? 'GRACE' : 'BLOCKED';
-    if (state === 'GRACE') await extendLicense(tx, customerId, endOfDay(graceEnd));
-  } else if (customer.balance < tariff && due.getTime() - at.getTime() <= 7 * DAY) {
+    if (state === 'GRACE')
+      await extendLicense(tx, customerId, endOfDay(graceEnd));
+  } else if (
+    customer.balance < tariff &&
+    due.getTime() - at.getTime() <= 7 * DAY
+  ) {
     state = 'LOW';
   } else state = 'OK';
 
@@ -218,10 +225,12 @@ export async function topUp(
   },
   at: Date,
 ) {
-  if (input.amount <= 0) throw new AppError(422, 'VALIDATION_FAILED', 'validation');
+  if (input.amount <= 0)
+    throw new AppError(422, 'VALIDATION_FAILED', 'validation');
   const txId = input.requestId ? `TOP-${input.requestId}` : newTxId('TOP', at);
   const repeated = await tx.controlBalanceEntry.findUnique({ where: { txId } });
-  if (repeated) return { txId, balance: repeated.balanceAfter, repeated: true, charged: 0 };
+  if (repeated)
+    return { txId, balance: repeated.balanceAfter, repeated: true, charged: 0 };
   await tx.$queryRaw`SELECT id FROM control_customers WHERE id = ${input.customerId}::uuid FOR UPDATE`;
   const customer = await tx.controlCustomer.update({
     where: { id: input.customerId },
@@ -258,13 +267,24 @@ export async function topUp(
     where: { id: input.customerId },
     select: { balance: true },
   });
-  return { txId, balance: after.balance, repeated: false, charged: settled.charged, state: settled.state };
+  return {
+    txId,
+    balance: after.balance,
+    repeated: false,
+    charged: settled.charged,
+    state: settled.state,
+  };
 }
 
 /** Owner's correction (+/-), with a reason; refused if the balance would go below zero. */
 export async function adjustBalance(
   tx: Tx,
-  input: { customerId: string; amount: number; note: string; ownerId: string | null },
+  input: {
+    customerId: string;
+    amount: number;
+    note: string;
+    ownerId: string | null;
+  },
   at: Date,
 ) {
   await tx.$queryRaw`SELECT id FROM control_customers WHERE id = ${input.customerId}::uuid FOR UPDATE`;
@@ -297,7 +317,9 @@ export async function adjustBalance(
 /** Every customer with a tariff, settled (central server worker). */
 export async function runBalanceCycle(db: Db, at: Date) {
   const customers = await db.controlCustomer.findMany({
-    where: { OR: [{ tariffMonthly: { not: null } }, { billingState: { not: 'OFF' } }] },
+    where: {
+      OR: [{ tariffMonthly: { not: null } }, { billingState: { not: 'OFF' } }],
+    },
     select: { id: true },
   });
   let charged = 0;
@@ -308,7 +330,10 @@ export async function runBalanceCycle(db: Db, at: Date) {
   return { customers: customers.length, charged };
 }
 
-export function startBalanceWorker(services: Services, intervalMs = 10 * 60_000) {
+export function startBalanceWorker(
+  services: Services,
+  intervalMs = 10 * 60_000,
+) {
   let running = false;
   const tick = () => {
     if (running) return;
@@ -328,3 +353,61 @@ export function startBalanceWorker(services: Services, intervalMs = 10 * 60_000)
     clearTimeout(first);
   };
 }
+
+/**
+ * What the restaurant's own Admin panel shows about its balance (sent in every signed
+ * heartbeat answer, 1.19.0). Only this customer's figures and its latest ledger entries;
+ * `asOf` (the centre's clock) lets the install ignore an older answer.
+ */
+export async function billingSnapshot(
+  db: Db | Tx,
+  customerId: string,
+  at: Date,
+) {
+  const customer = await db.controlCustomer.findUnique({
+    where: { id: customerId },
+  });
+  if (!customer) return null;
+  const entries = await db.controlBalanceEntry.findMany({
+    where: { customerId },
+    orderBy: { createdAt: 'desc' },
+    take: 30,
+    select: {
+      txId: true,
+      kind: true,
+      amount: true,
+      balanceAfter: true,
+      method: true,
+      note: true,
+      periodFrom: true,
+      periodTo: true,
+      createdAt: true,
+    },
+  });
+  const view = billingView(customer, at);
+  return {
+    asOf: at.toISOString(),
+    balance: view.balance,
+    tariffMonthly: view.tariffMonthly,
+    graceDays: view.graceDays,
+    nextChargeAt: view.nextChargeAt?.toISOString() ?? null,
+    state: view.state,
+    warning: customer.billingWarning,
+    monthsCovered: view.monthsCovered,
+    entries: entries.map((entry) => ({
+      txId: entry.txId,
+      kind: entry.kind,
+      amount: entry.amount,
+      balanceAfter: entry.balanceAfter,
+      method: entry.method,
+      note: entry.note,
+      periodFrom: entry.periodFrom?.toISOString() ?? null,
+      periodTo: entry.periodTo?.toISOString() ?? null,
+      at: entry.createdAt.toISOString(),
+    })),
+  };
+}
+
+export type BillingSnapshot = NonNullable<
+  Awaited<ReturnType<typeof billingSnapshot>>
+>;

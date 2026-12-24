@@ -177,6 +177,9 @@ export function usersRouter(services: Services) {
             (user.lockedUntil !== null && user.lockedUntil > now()) ||
             (user.pinLockedUntil !== null && user.pinLockedUntil > now()),
           lastLoginAt: user.lastLoginAt,
+          disabledReason: user.disabledReason,
+          disabledAt: user.disabledAt,
+          mustChangePassword: user.mustChangePassword,
           createdAt: user.createdAt,
         })),
       });
@@ -399,8 +402,12 @@ export function usersRouter(services: Services) {
   router.post('/users/:id/status', ...manage, async (req, res) => {
     const auth = getAuth(res);
     const id = parse(z.uuid(), req.params.id);
-    const { status } = parse(
-      z.object({ status: z.enum(['ACTIVE', 'DISABLED']) }),
+    const { status, reason } = parse(
+      z.object({
+        status: z.enum(['ACTIVE', 'DISABLED']),
+        // Why the account is switched off (shown to Admin and Owner), 1.19.0.
+        reason: z.string().trim().max(300).optional(),
+      }),
       req.body,
     );
     if (id === auth.userId) throw errors.forbidden();
@@ -416,7 +423,14 @@ export function usersRouter(services: Services) {
           id,
         );
       }
-      await tx.user.update({ where: { id }, data: { status } });
+      await tx.user.update({
+        where: { id },
+        data: {
+          status,
+          disabledReason: status === 'DISABLED' ? (reason ?? null) : null,
+          disabledAt: status === 'DISABLED' ? now() : null,
+        },
+      });
       if (status === 'DISABLED') {
         await tx.session.updateMany({
           where: { userId: id, revokedAt: null },
@@ -430,6 +444,7 @@ export function usersRouter(services: Services) {
         action: status === 'DISABLED' ? 'user.disable' : 'user.enable',
         entityType: 'user',
         entityId: id,
+        ...(reason ? { data: { reason } } : {}),
       });
     });
     res.json({ ok: true });

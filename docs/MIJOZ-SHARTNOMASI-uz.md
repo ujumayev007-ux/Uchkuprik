@@ -1,6 +1,6 @@
 # FastFood dasturidan foydalanish bo‘yicha mijoz shartnomasi
 
-Versiya: 2026-12-23
+Versiya: 2026-12-24
 
 Ushbu shartnoma FastFood dasturini yetkazib beruvchi (keyingi o‘rinlarda — «Yetkazib beruvchi») va dasturdan restoran, kafe yoki boshqa korxona nomidan foydalanuvchi mijoz (keyingi o‘rinlarda — «Mijoz») o‘rtasidagi munosabatlarni belgilaydi. Shartnomani Mijoz nomidan restoran egasi (Owner roli) qabul qiladi. Quyidagi bandlar xodimlar hisoblari, qurilmalar va ma’lumotlar xavfsizligiga oid majburiyatlarni tartibga soladi.
 
@@ -42,13 +42,21 @@ Parol va PIN-kodlar hech qachon ochiq matn ko‘rinishida saqlanmaydi, ko‘rsat
 
 ## 10. Hisobni tiklash, parolni almashtirish va qurilmani almashtirish
 
-Xodim parolini yoki PIN-kodini restoran egasi yoki administratori restoran serverida yangidan o‘rnatadi; Owner paneli orqali faqat qulflangan hisobni ochish va seanslarni yakunlash mumkin. Restoran egasining hisobini tiklash yoki server kompyuterini almashtirish Mijoz shaxsi tasdiqlangandan keyin, zaxira nusxadan foydalangan holda va litsenziya tartibiga muvofiq amalga oshiriladi.
+Xodim parolini yoki PIN-kodini restoran egasi yoki administratori restoran serverida yangidan o‘rnatadi. Restoran egasining hisobini tiklash yoki server kompyuterini almashtirish Mijoz shaxsi tasdiqlangandan keyin, zaxira nusxadan foydalangan holda va litsenziya tartibiga muvofiq amalga oshiriladi.
 
-## 11. Xodimlar hisoblarini dolzarb saqlash va ishdan ketganlarning kirishini o‘chirish
+## 11. Hisoblarni Owner tomonidan boshqarish va parollarni ko‘ra olmaslik
+
+Owner (dastur egasi) Owner paneli orqali xodimlar hisoblarini boshqarishi mumkin: login, xodim, rol, restoran, holat va kirish qurilmalarini ko‘rish; parolni tiklash (bir martalik vaqtinchalik parol berish — xodim birinchi kirishda yangi parol o‘rnatishi shart); seanslarni yakunlash; qurilmani bekor qilish yoki bloklash; hisobni sabab ko‘rsatgan holda o‘chirib qo‘yish yoki tiklash. Biroq Owner ham, restoran administratori ham mavjud parol yoki PIN-kodni ko‘ra olmaydi, tiklab o‘qiy olmaydi va eksport qila olmaydi: ular faqat bir tomonlama xesh ko‘rinishida saqlanadi. Vaqtinchalik parol faqat yaratilgan paytda bir marta ko‘rsatiladi va hech qayerda saqlanmaydi. Har bir bunday amal sababi, vaqti va bajaruvchisi bilan audit jurnaliga yoziladi.
+
+## 12. Masofaviy kirish (fastfood.azum.uz orqali)
+
+Restoran serveriga internet orqali kirish faqat restoran egasi o‘z serverida va Owner markaziy serverda ruxsat berganda ishlaydi. Restoran serveri internetga port ochmaydi: u markaziy server bilan imzolangan chiquvchi aloqa o‘rnatadi. Masofadan kirgan har bir yangi qurilma restoran egasining tasdig‘ini kutadi; tasdiqlanmagan, rad etilgan, muddati o‘tgan yoki bloklangan qurilma tizimga kira olmaydi. Masofaviy kirish o‘chirilsa yoki internet uzilsa ham restoran serveri mahalliy tarmoqda to‘xtovsiz ishlashda davom etadi.
+
+## 13. Xodimlar hisoblarini dolzarb saqlash va ishdan ketganlarning kirishini o‘chirish
 
 Mijoz xodimlar ro‘yxati, ularning rollari va ruxsatlarini dolzarb holda saqlaydi. Ishdan ketgan yoki vazifasi o‘zgargan xodimning hisobi darhol o‘chiriladi yoki cheklanadi, uning faol seanslari yakunlanadi va unga tegishli tasdiqlangan qurilmalar bekor qilinadi.
 
-## 12. Ma’lumotlarni himoya qilish, zaxira nusxalar va xizmat mavjudligi cheklovlari
+## 14. Ma’lumotlarni himoya qilish, zaxira nusxalar va xizmat mavjudligi cheklovlari
 
 Restoran ma’lumotlari asosan Mijozning restoran serverida saqlanadi; Yetkazib beruvchi ularni faqat xizmat ko‘rsatish, xavfsizlik va qonun talab qilgan hollarda qayta ishlaydi va uchinchi shaxslarga bermaydi. Dastur avtomatik zaxira nusxa olish imkonini beradi; zaxira nusxalarni muntazam tekshirish va server kompyuterini saqlash Mijoz zimmasida. Internet, elektr ta’minoti, Mijoz uskunasi yoki uchinchi tomon xizmatlaridagi uzilishlar sababli markaziy xizmat vaqtincha ishlamasligi mumkin; bunda restoran serveri mahalliy tarmoqda ishlashda davom etadi. Bu cheklov Yetkazib beruvchining o‘z aybi bilan yuz bergan ma’lumot yo‘qolishi yoki xavfsizlik buzilishi uchun javobgarligini istisno qilmaydi.
 

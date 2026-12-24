@@ -33,6 +33,7 @@ import { DeliveryPage } from './pages/DeliveryPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { DevicesPage } from './pages/DevicesPage';
 import { LoginDevicesPage } from './pages/LoginDevicesPage';
+import { UpdatesPage } from './pages/UpdatesPage';
 import { FinancePage } from './pages/FinancePage';
 import { FloorPage } from './pages/FloorPage';
 import { InventoryPage } from './pages/InventoryPage';
@@ -652,7 +653,9 @@ const router = createBrowserRouter([
         element: (
           <Guard
             allow={(me) =>
-              me.tenantKind === 'BUSINESS' && me.roleKeys.includes('owner')
+              me.tenantKind === 'BUSINESS' &&
+              (me.roleKeys.includes('owner') ||
+                me.permissions.includes('users.manage'))
             }
           >
             <LoginDevicesPage />
@@ -830,6 +833,20 @@ const router = createBrowserRouter([
         element: (
           <Guard allow={(me) => can(me, 'settings.manage')}>
             <DesignPage />
+          </Guard>
+        ),
+      },
+      {
+        path: '/yangilanishlar',
+        element: (
+          <Guard
+            allow={(me) =>
+              me.tenantKind === 'BUSINESS' &&
+              (me.roleKeys.includes('owner') ||
+                me.permissions.includes('settings.manage'))
+            }
+          >
+            <UpdatesPage />
           </Guard>
         ),
       },

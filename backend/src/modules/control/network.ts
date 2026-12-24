@@ -190,6 +190,32 @@ export function enforceNetwork(services: Services) {
     if (!services.selfHosted) return next();
     // Diagnostics answer from anywhere: they say why a device is not approved.
     if (req.path === '/network/status') return next();
+    // Remote access through the central relay (1.19.0): never the LAN, never the
+    // server console; only the restaurant whose Owner switched remote access on.
+    const marks = req as Request & {
+      ffRemote?: boolean;
+      ffRelayTenant?: string;
+    };
+    if (marks.ffRemote) {
+      const tenant = marks.ffRelayTenant
+        ? await services.db.tenant.findUnique({
+            where: { id: marks.ffRelayTenant },
+            select: { id: true, slug: true, remoteAccess: true },
+          })
+        : null;
+      if (!tenant?.remoteAccess)
+        throw new AppError(403, 'REMOTE_ACCESS_OFF', 'remoteAccessOff');
+      const auth = res.locals.auth as AuthContext | undefined;
+      if (auth && auth.tenantId !== tenant.id)
+        throw new AppError(403, 'FORBIDDEN', 'forbidden');
+      const named = (req.body as { tenant?: unknown } | undefined)?.tenant;
+      if (
+        typeof named === 'string' &&
+        named.trim().toLowerCase() !== tenant.slug
+      )
+        throw new AppError(403, 'REMOTE_ACCESS_OFF', 'remoteAccessOff');
+      return next();
+    }
     const decision = await decideNetwork(services, {
       remote: req.socket.remoteAddress,
       path: req.originalUrl.split('?')[0] ?? req.path,

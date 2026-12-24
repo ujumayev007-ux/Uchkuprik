@@ -52,6 +52,13 @@ model Tenant {
   requireMfaForAdmins     Boolean      @default(false)
   // Sign-in from a new computer or phone: how long the restaurant Owner has to answer.
   loginApprovalTtlMinutes Int          @default(30)
+  // When the restaurant Owner must also approve a new device after an Admin (1.19.0):
+  // ALL (every device), ROLES (employees with loginOwnerRoleIds, and remote devices),
+  // REMOTE_ONLY (only devices signing in through fastfood.azum.uz).
+  loginOwnerApproval      String       @default("ALL")
+  loginOwnerRoleIds       String[]     @default([]) @db.Uuid
+  // Sign-in through fastfood.azum.uz (remote access); off until the Owner enables it.
+  remoteAccess            Boolean      @default(false)
   createdAt               DateTime     @default(now())
   updatedAt               DateTime     @updatedAt
   // Set when the owner closes the account (data kept for the retention period).
@@ -145,6 +152,9 @@ model User {
   failedPinCount     Int        @default(0)
   pinLockedUntil     DateTime?
   lastLoginAt        DateTime?
+  // Why the account was switched off and when (shown to Admin and Owner).
+  disabledReason     String?
+  disabledAt         DateTime?
   createdAt          DateTime   @default(now())
   updatedAt          DateTime   @updatedAt
   deletedAt          DateTime?
@@ -285,6 +295,8 @@ enum LoginDeviceStatus {
   REVOKED
   // Nobody answered in time: a new sign-in asks again.
   EXPIRED
+  // Blocked by the Owner: never asks again until the Owner unblocks it (1.19.0).
+  BLOCKED
 }
 
 /**
@@ -314,6 +326,17 @@ model LoginDevice {
   approvedAt   DateTime?
   // owner, terminal (a registered terminal), server_console, first_owner_device.
   approvedVia  String?
+  // Two-stage approval (1.19.0): while PENDING, whose answer is awaited (ADMIN, then
+  // OWNER when the restaurant's policy asks for it). Null on older rows = OWNER.
+  stage             String?
+  adminApprovedAt   DateTime?
+  adminApprovedById String?   @db.Uuid
+  // The request came through fastfood.azum.uz (remote access), not the restaurant LAN.
+  remote            Boolean   @default(false)
+  // Optional reason given with an approval, rejection, revocation or block.
+  decisionReason    String?
+  // Note the Owner keeps about this device.
+  ownerNote         String?
   lastUsedAt   DateTime?
   revokedAt    DateTime?
   createdAt    DateTime          @default(now())
@@ -2971,6 +2994,12 @@ model ControlActivation {
   blockedReason   String?
   // Name the Owner gives the computer (shown instead of the reported one).
   displayName     String?
+  // The Owner's own note about this computer (1.19.0).
+  ownerNote       String?
+  // Remote access through the central address (1.19.0): SUPER_OWNER switch and the
+  // business code remote users type (must equal the restaurant's own code).
+  remoteAllowed   Boolean   @default(false)
+  remoteCode      String?   @unique
   // Windows computer name as last reported by the install.
   hostname        String?
   // What the installed agent can do remotely (e.g. "rekey", "rename_host").
@@ -3039,6 +3068,10 @@ model ControlStaff {
   lockedUntil    DateTime?
   // Computers / phones approved for password sign-in: [{name, kind, status, lastUsedAt}].
   devices        Json?
+  // 1.19.0: restaurant name, why the account is off, temporary password not changed yet.
+  restaurant         String?
+  disabledReason     String?
+  mustChangePassword Boolean   @default(false)
   // Disappeared from the restaurant server (deleted there): kept for the history.
   removedAt      DateTime?
   updatedAt      DateTime  @updatedAt
@@ -3212,6 +3245,10 @@ model ControlLink {
   // Windows computer-name change asked by the Owner, waiting for this restaurant's
   // Admin to agree (or its outcome until reported).
   hostRenameRequest Json?
+  // The restaurant's balance as the centre last reported it (signed heartbeat answer)
+  // and the centre's time of that report: an older answer never replaces a newer one.
+  billing           Json?
+  billingAsOf       DateTime?
   updatedAt         DateTime  @updatedAt
 
   @@map("control_link")

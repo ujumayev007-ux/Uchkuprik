@@ -26,6 +26,7 @@ import {
   scheduleDailySummaries,
 } from './outbox.js';
 import { evaluateKey } from './policy.js';
+import type { BillingSnapshot } from './balance.js';
 import { createAccessReporter } from './access-report.js';
 import { audit } from '../audit/audit.js';
 import { verifyLicense } from '../license/license.js';
@@ -51,6 +52,8 @@ export type AvailableUpdate = {
   size: number | null;
   notes: string | null;
   signature: string;
+  // Release date (1.19.0 centres).
+  publishedAt?: string | null;
 };
 
 type BeatResponse = {
@@ -72,14 +75,25 @@ type BeatResponse = {
     // rename_host: the Owner's request and the asked Windows name.
     requestId?: string;
     name?: string;
+    // Owner → Akkauntlar (1.19.0).
+    hash?: string;
+    reason?: string;
+    deviceId?: string;
+    action?: string;
   }[];
   update: AvailableUpdate | null;
+  // FastFood Terminal installer for this restaurant's terminals (1.19.0 centres).
+  terminalUpdate?: AvailableUpdate | null;
+  // Remote access through the central address (1.19.0 centres).
+  remote?: { allowed: boolean; code: string | null };
   workflow?: { version: number; config: unknown } | null;
   ops?: { id: string; kind: string; payload: unknown }[];
   // Address the centre has moved to (signed with the same key as the grant).
   relocate?: string | null;
   // Design and advertising of this restaurant (only when the install's copy is outdated).
   branding?: BrandingBundle | null;
+  // The restaurant's balance (1.19.0 centres; older ones leave it out).
+  billing?: BillingSnapshot | null;
 };
 
 const LINK_CACHE_MS = 2_000;
@@ -117,6 +131,11 @@ export function createControlRuntime(
   let clockSuspect = false;
   let ackIds: string[] = [];
   let available: AvailableUpdate | null = null;
+  let availableTerminal: AvailableUpdate | null = null;
+  let remoteAccess: { allowed: boolean; code: string | null } = {
+    allowed: false,
+    code: null,
+  };
   let beating = false;
   const startedAt = Date.now();
   // Owner → Xodimlar va kirishlar (employees and sign-in attempts, no secrets).
@@ -624,6 +643,164 @@ export function createControlRuntime(
     });
   }
 
+  /**
+   * The SUPER_OWNER's account actions (Owner → Akkauntlar), each audited on this server
+   * too. A reset carries only the hash of a temporary password the Owner saw once; the
+   * employee must choose a new password at the next sign-in. Owners of the restaurant
+   * are protected: the last active owner is never switched off.
+   */
+  async function ownerAccountAction(command: {
+    type: string;
+    localId?: string;
+    hash?: string;
+    enable?: boolean;
+    reason?: string;
+    deviceId?: string;
+    action?: string;
+  }) {
+    if (!command.localId) return;
+    const user = await db.user.findFirst({
+      where: { id: command.localId, deletedAt: null },
+      select: {
+        id: true,
+        tenantId: true,
+        username: true,
+        roles: { select: { role: { select: { systemKey: true } } } },
+      },
+    });
+    if (!user) return;
+    const at = sysNow();
+    const reason = command.reason?.slice(0, 300) || null;
+    const base = {
+      tenantId: user.tenantId,
+      entityType: 'user',
+      entityId: user.id,
+    };
+    await db.$transaction(async (tx) => {
+      if (command.type === 'reset_password') {
+        if (!command.hash || !/^scrypt\$/.test(command.hash)) return;
+        await tx.user.update({
+          where: { id: user.id },
+          data: {
+            passwordHash: command.hash,
+            passwordChangedAt: at,
+            mustChangePassword: true,
+            failedLoginCount: 0,
+            lockedUntil: null,
+          },
+        });
+        await tx.session.updateMany({
+          where: { userId: user.id, revokedAt: null },
+          data: { revokedAt: at, revokeReason: 'password_reset' },
+        });
+        await audit(tx, null, {
+          ...base,
+          action: 'user.password.reset',
+          data: { by: 'owner', username: user.username, temporary: true },
+        });
+      } else if (command.type === 'revoke_sessions') {
+        const ended = await tx.session.updateMany({
+          where: { userId: user.id, revokedAt: null },
+          data: { revokedAt: at, revokeReason: 'owner_revoked' },
+        });
+        await audit(tx, null, {
+          ...base,
+          action: 'user.sessions.revoke',
+          data: { by: 'owner', username: user.username, ended: ended.count },
+        });
+      } else if (command.type === 'set_status') {
+        const disable = command.enable === false;
+        if (
+          disable &&
+          user.roles.some((row) => row.role.systemKey === 'owner')
+        ) {
+          const owners = await tx.user.count({
+            where: {
+              tenantId: user.tenantId,
+              status: 'ACTIVE',
+              deletedAt: null,
+              id: { not: user.id },
+              roles: { some: { role: { systemKey: 'owner' } } },
+            },
+          });
+          if (!owners) return;
+        }
+        await tx.user.update({
+          where: { id: user.id },
+          data: {
+            status: disable ? 'DISABLED' : 'ACTIVE',
+            disabledReason: disable ? reason : null,
+            disabledAt: disable ? at : null,
+          },
+        });
+        if (disable)
+          await tx.session.updateMany({
+            where: { userId: user.id, revokedAt: null },
+            data: { revokedAt: at, revokeReason: 'user_disabled' },
+          });
+        await audit(tx, null, {
+          ...base,
+          action: disable ? 'user.disable' : 'user.enable',
+          data: {
+            by: 'owner',
+            username: user.username,
+            ...(reason ? { reason } : {}),
+          },
+        });
+      } else if (command.type === 'login_device' && command.deviceId) {
+        const device = await tx.loginDevice.findFirst({
+          where: { id: command.deviceId, userId: user.id },
+        });
+        if (!device) return;
+        const action = command.action;
+        if (action === 'revoke' || action === 'block') {
+          await tx.loginDevice.update({
+            where: { id: device.id },
+            data: {
+              status: action === 'block' ? 'BLOCKED' : 'REVOKED',
+              revokedAt: at,
+              decidedAt: at,
+              requestNonce: null,
+              stage: null,
+              decisionReason: reason,
+            },
+          });
+          await tx.session.updateMany({
+            where: { loginDeviceId: device.id, revokedAt: null },
+            data: { revokedAt: at, revokeReason: `login_device_${action}` },
+          });
+        } else if (action === 'reopen') {
+          if (device.status !== 'REJECTED' && device.status !== 'BLOCKED')
+            return;
+          await tx.loginDevice.update({
+            where: { id: device.id },
+            data: { status: 'EXPIRED', decidedAt: at },
+          });
+        } else return;
+        await audit(tx, null, {
+          tenantId: user.tenantId,
+          action:
+            action === 'block'
+              ? 'auth.device.block'
+              : action === 'revoke'
+                ? 'auth.device.revoke'
+                : device.status === 'BLOCKED'
+                  ? 'auth.device.unblock'
+                  : 'auth.device.reopen',
+          entityType: 'login_device',
+          entityId: device.id,
+          data: {
+            by: 'owner',
+            userId: user.id,
+            username: user.username,
+            device: device.name,
+            ...(reason ? { reason } : {}),
+          },
+        });
+      }
+    });
+  }
+
   async function signedPost(
     row: ControlLink,
     pem: string,
@@ -1076,6 +1253,15 @@ export function createControlRuntime(
           highWater: new Date(Math.max(local.getTime(), server.getTime())),
           serverStatus: grant.status,
           lastError: null,
+          // Balance: kept only when this answer is newer than the stored one.
+          ...(doc.billing &&
+          (!row.billingAsOf ||
+            Date.parse(doc.billing.asOf) > row.billingAsOf.getTime())
+            ? {
+                billing: doc.billing as unknown as Prisma.InputJsonValue,
+                billingAsOf: new Date(doc.billing.asOf),
+              }
+            : {}),
         },
       });
       clockSuspect = false;
@@ -1107,6 +1293,8 @@ export function createControlRuntime(
           () => undefined,
         );
       available = doc.update;
+      availableTerminal = doc.terminalUpdate ?? null;
+      remoteAccess = doc.remote ?? { allowed: false, code: null };
       ackIds = [];
       for (const command of doc.commands) {
         if (command.type === 'terminate_sessions')
@@ -1123,6 +1311,15 @@ export function createControlRuntime(
           await applyOwnerSwitch(db, command, sysNow()).catch(() => undefined);
         if (command.type === 'unlock_user')
           await unlockUser(command).catch(() => undefined);
+        if (
+          [
+            'reset_password',
+            'revoke_sessions',
+            'set_status',
+            'login_device',
+          ].includes(command.type)
+        )
+          await ownerAccountAction(command).catch(() => undefined);
         ackIds.push(command.id);
       }
       // The centre stored this beat's employees and sign-in events.
@@ -1470,6 +1667,29 @@ export function createControlRuntime(
     replicate,
     status,
     updateInfo,
+    // Releases the centre offers this server and its terminals (Admin → Yangilanishlar).
+    releases: () => ({ server: available, terminal: availableTerminal }),
+    // Remote access as the centre allowed it, and this install's signed proof for the relay.
+    remoteAccess: () => remoteAccess,
+    relayProof: async () => {
+      const row = await db.controlLink.findUnique({ where: { id: 1 } });
+      const pem = devicePem(row);
+      if (!row || !pem) return null;
+      const ts = sysNow().getTime();
+      const nonce = randomUUID();
+      return {
+        serverUrl: row.serverUrl,
+        activationId: row.activationId,
+        ts,
+        nonce,
+        sig: signValue(pem, {
+          type: 'relay',
+          activationId: row.activationId,
+          ts,
+          nonce,
+        }),
+      };
+    },
     start,
     relocate,
     // Resolves when the last received design/advertising bundle has been stored.

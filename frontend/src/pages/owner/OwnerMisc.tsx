@@ -104,7 +104,7 @@ export function OverviewTab() {
 
 type Release = {
   id: string;
-  platform: 'EXE' | 'APK';
+  platform: 'EXE' | 'APK' | 'TERMINAL';
   version: string;
   url: string;
   sha256: string;
@@ -271,6 +271,9 @@ export function ReleasesTab() {
           >
             <option value="EXE">EXE (Windows)</option>
             <option value="APK">APK (Android)</option>
+            <option value="TERMINAL">
+              TERMINAL (FastFood Terminal, Windows)
+            </option>
           </SelectField>
           <TextField
             label={r.version}

@@ -12,7 +12,7 @@ import { getAuth, requireAuth, type AuthContext } from './session.js';
  * restaurant = tenantId, version, time = createdAt, accepting user = actorUserId).
  * The restaurant server reports the newest acceptance to the Owner (heartbeat).
  */
-export const AGREEMENT_VERSION = '2026-12-23';
+export const AGREEMENT_VERSION = '2026-12-24';
 
 export const agreementVersionSchema = z
   .string()

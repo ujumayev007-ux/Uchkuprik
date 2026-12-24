@@ -83,15 +83,33 @@ if (url && !/^https:[/][/]/.test(url) && !TEST)
 const stage = join(here, 'stage');
 rmSync(stage, { recursive: true, force: true });
 mkdirSync(stage, { recursive: true });
+// The central server's PUBLIC key (1.19.0): the Terminal checks the signature of a
+// Terminal release its restaurant server offers before downloading and running it.
+const controlKey = (() => {
+  const fromEnv = (process.env.CONTROL_PUBLIC_KEY || '').trim();
+  if (fromEnv) return fromEnv;
+  const file = join(here, '..', 'desktop', 'control.json');
+  try {
+    return existsSync(file)
+      ? JSON.parse(readFileSync(file, 'utf8')).publicKey
+      : null;
+  } catch {
+    return null;
+  }
+})();
+if (!controlKey)
+  console.warn('CONTROL_PUBLIC_KEY not set: in-app Terminal updates stay off.');
 const baked = JSON.stringify({
   kind,
   ...(url ? { url } : {}),
   ...(TEST ? { test: true } : {}),
+  ...(controlKey ? { controlPublicKey: controlKey } : {}),
 });
 writeFileSync(join(stage, 'admin.json'), baked);
 for (const name of [
   'main.cjs',
   'preload.cjs',
+  'terminal-updates.cjs',
   'status-preload.cjs',
   'connect.html',
   'status.html',

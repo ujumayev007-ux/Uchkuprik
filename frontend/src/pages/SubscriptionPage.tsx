@@ -16,6 +16,7 @@ import {
 import { t } from '../i18n';
 import { api, errorMessage, post } from '../lib/api';
 import { formatDateTime, formatMoney } from '../lib/format';
+import { BalanceCard } from './BalanceCard';
 
 export type Plan = {
   id: string;
@@ -278,6 +279,7 @@ export function SubscriptionPage() {
   return (
     <div className="stack">
       <PageHeader title={t.billing.title} subtitle={t.billing.subtitle} />
+      <BalanceCard />
       <section className="card stack">
         <div className="toolbar">
           <h2 className="section-title">{t.billing.currentPlan}</h2>

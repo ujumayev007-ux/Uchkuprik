@@ -87,11 +87,23 @@ export const messages = {
     'Bu qurilma ro‘yxatdan o‘tkazildi va Owner tasdig‘ini kutmoqda. Tasdiqlangach o‘zi ishga tushadi.',
   conflict: 'Bunday yozuv allaqachon mavjud.',
   loginDevicePending:
-    'Bu qurilmadan birinchi marta kiryapsiz. Restoran egasining (Owner) tasdig‘i kutilmoqda: tasdiqlangach kirish o‘zi davom etadi.',
+    'Bu qurilmadan birinchi marta kiryapsiz. Tasdiq kutilmoqda: avval restoran Admini, kerak bo‘lsa restoran egasi (Owner) tasdiqlaydi. Tasdiqlangach kirish o‘zi davom etadi.',
   loginDeviceRejected:
-    'Restoran egasi (Owner) bu qurilmadan kirishni rad etgan. Boshqa qurilmadan kiring yoki restoran egasiga murojaat qiling.',
-  loginDeviceOwnerOnly:
-    'Qurilmalarni faqat restoran egasi (Owner) tasdiqlaydi yoki boshqaradi.',
+    'Bu qurilmadan kirish rad etilgan. Admin yoki restoran egasi «Kirish qurilmalari» bo‘limida «Qayta so‘rashga ruxsat» tugmasini bosgach, qayta kiring.',
+  loginDeviceBlocked:
+    'Bu qurilma bloklangan. Faqat restoran egasi (Owner) blokdan chiqarishi mumkin.',
+  loginDeviceOwnerOnly: 'Bu amalni faqat restoran egasi (Owner) bajaradi.',
+  loginDeviceNotYours:
+    'Bu so‘rovga siz javob bera olmaysiz: u restoran egasining (Owner) tasdig‘ini kutmoqda yoki sizning vakolatingizdan tashqarida.',
+  relayOffline:
+    'Restoran serveri hozir markaz bilan bog‘lanmagan. Kassa kompyuteri yoqilganini va internetga ulanganini tekshiring.',
+  relayTimeout:
+    'Restoran serveri javob bermadi. Birozdan so‘ng qayta urinib ko‘ring.',
+  relayCodeTaken: 'Bu biznes kodi boshqa server uchun band.',
+  relayUnavailable:
+    'Bu biznes kodi uchun masofaviy kirish yoqilmagan yoki restoran serveri hozir ulanmagan.',
+  remoteAccessOff:
+    'Bu restoranga masofadan (fastfood.azum.uz orqali) kirish yoqilmagan. Restoran egasi Admin → «Kirish qurilmalari» bo‘limida yoqishi mumkin.',
   loginDeviceRequestStale:
     'Bu so‘rovga endi javob berib bo‘lmaydi: muddati tugagan yoki unga allaqachon javob berilgan.',
   weakPassword:

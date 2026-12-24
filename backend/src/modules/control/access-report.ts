@@ -27,6 +27,14 @@ export const ACCESS_ACTIONS = [
   'auth.device.reject',
   'auth.device.revoke',
   'auth.device.expired',
+  'auth.device.admin_approve',
+  'auth.device.block',
+  'auth.device.unblock',
+  'auth.device.reopen',
+  'auth.device.end_sessions',
+  'auth.remote.settings',
+  'user.disable',
+  'user.enable',
   'user.create',
   'user.delete',
   'user.password.reset',
@@ -56,11 +64,19 @@ type Staff = {
   failedLogins: number;
   failedPins: number;
   lockedUntil: string | null;
+  restaurant: string | null;
+  disabledReason: string | null;
+  mustChangePassword: boolean;
   devices: {
+    id: string;
     name: string;
     kind: string;
     status: string;
+    stage: string | null;
+    remote: boolean;
     lastUsedAt: string | null;
+    requestedAt: string | null;
+    lastIp: string | null;
   }[];
 };
 
@@ -95,11 +111,24 @@ async function staffReport(db: Db): Promise<Staff[]> {
       failedPinCount: true,
       lockedUntil: true,
       pinLockedUntil: true,
+      disabledReason: true,
+      mustChangePassword: true,
+      tenant: { select: { name: true } },
       roles: { select: { role: { select: { name: true } } } },
       loginDevices: {
         orderBy: { updatedAt: 'desc' },
         take: 10,
-        select: { name: true, kind: true, status: true, lastUsedAt: true },
+        select: {
+          id: true,
+          name: true,
+          kind: true,
+          status: true,
+          stage: true,
+          remote: true,
+          lastUsedAt: true,
+          requestedAt: true,
+          lastIp: true,
+        },
       },
       sessions: {
         orderBy: { lastSeenAt: 'desc' },
@@ -153,11 +182,19 @@ async function staffReport(db: Db): Promise<Staff[]> {
       failedLogins: user.failedLoginCount,
       failedPins: user.failedPinCount,
       lockedUntil: lockedUntil?.toISOString() ?? null,
+      restaurant: clip(user.tenant.name, 100),
+      disabledReason: clip(user.disabledReason, 300),
+      mustChangePassword: user.mustChangePassword,
       devices: user.loginDevices.map((device) => ({
+        id: device.id,
         name: device.name.slice(0, 80),
         kind: device.kind.slice(0, 20),
         status: device.status,
+        stage: device.status === 'PENDING' ? (device.stage ?? 'OWNER') : null,
+        remote: device.remote,
         lastUsedAt: device.lastUsedAt?.toISOString() ?? null,
+        requestedAt: device.requestedAt?.toISOString() ?? null,
+        lastIp: clip(device.lastIp, 60),
       })),
     };
   });
@@ -199,6 +236,8 @@ async function eventsSince(
   for (const row of rows) {
     const data = (row.data ?? {}) as Record<string, unknown>;
     if (!data.username && row.actorUserId) userIds.add(row.actorUserId);
+    // Device decisions: the employee whose device it is.
+    if (typeof data.userId === 'string') userIds.add(data.userId);
     if (row.action.startsWith('user.') && row.entityId)
       userIds.add(row.entityId);
     if (!data.device && row.entityType === 'session' && row.entityId)
@@ -238,7 +277,9 @@ async function eventsSince(
     // For changes made to an employee (user.*), the employee is the subject.
     const subject = row.action.startsWith('user.')
       ? row.entityId
-      : row.actorUserId;
+      : row.action.startsWith('auth.device.') && typeof data.userId === 'string'
+        ? data.userId
+        : row.actorUserId;
     return {
       uid: row.uid,
       at: row.createdAt.toISOString(),

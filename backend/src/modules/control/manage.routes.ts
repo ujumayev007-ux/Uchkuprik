@@ -129,6 +129,33 @@ type Command =
   | { id: string; type: 'reset_identity'; issuedAt: string }
   // Owner → Xodimlar: unlock an employee after wrong passwords / PINs.
   | { id: string; type: 'unlock_user'; localId: string; issuedAt: string }
+  // Owner → Akkauntlar (1.19.0): a temporary password's hash only (shown once to the
+  // Owner, never stored here in plain text), sessions, account on/off, sign-in devices.
+  | {
+      id: string;
+      type: 'reset_password';
+      localId: string;
+      hash: string;
+      issuedAt: string;
+    }
+  | { id: string; type: 'revoke_sessions'; localId: string; issuedAt: string }
+  | {
+      id: string;
+      type: 'set_status';
+      localId: string;
+      enable: boolean;
+      reason?: string;
+      issuedAt: string;
+    }
+  | {
+      id: string;
+      type: 'login_device';
+      localId: string;
+      deviceId: string;
+      action: 'revoke' | 'block' | 'reopen';
+      reason?: string;
+      issuedAt: string;
+    }
   // The install asks its Admin before renaming the Windows computer.
   | {
       id: string;
@@ -138,7 +165,7 @@ type Command =
       issuedAt: string;
     };
 
-type CommandInput = Command extends infer C
+export type CommandInput = Command extends infer C
   ? C extends Command
     ? Omit<C, 'id' | 'issuedAt'>
     : never
@@ -147,7 +174,7 @@ type CommandInput = Command extends infer C
 // NetBIOS rules for a Windows computer name.
 const HOSTNAME = /^(?!\d+$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,13}[A-Za-z0-9])?$/;
 
-async function queueCommand(
+export async function queueCommand(
   tx: Db | Tx,
   activationId: string,
   command: CommandInput,
@@ -239,6 +266,9 @@ export function deviceView(
     deviceName: activation.deviceName,
     // Owner's name for the computer; the Windows name as reported, kept apart.
     displayName: activation.displayName,
+    ownerNote: activation.ownerNote,
+    remoteAllowed: activation.remoteAllowed,
+    remoteCode: activation.remoteCode,
     hostname: activation.hostname,
     // FastFood application Device ID (the device key's fingerprint).
     deviceId: activation.fingerprint,
@@ -1126,8 +1156,12 @@ export function manageRouter(services: Services) {
   router.patch('/control/devices/:id', ...sensitive, async (req, res) => {
     const owner = getOwner(res);
     const id = idParam(req.params.id);
-    const { displayName } = parse(
-      z.object({ displayName: z.string().trim().max(80).nullable() }),
+    const { displayName, ownerNote } = parse(
+      z.object({
+        displayName: z.string().trim().max(80).nullable().optional(),
+        // The Owner's own note about this computer (1.19.0).
+        ownerNote: z.string().trim().max(300).nullable().optional(),
+      }),
       req.body,
     );
     await db.$transaction(async (tx) => {
@@ -1135,19 +1169,34 @@ export function manageRouter(services: Services) {
         where: { id },
       });
       if (!activation) throw errors.notFound();
-      const next = displayName || null;
-      await tx.controlActivation.update({
-        where: { id },
-        data: { displayName: next },
-      });
-      await controlAudit(tx, req, {
-        ownerId: owner.ownerId,
-        customerId: activation.customerId,
-        action: 'device.rename',
-        entityType: 'device',
-        entityId: id,
-        data: { from: activation.displayName, to: next },
-      });
+      if (displayName !== undefined) {
+        const next = displayName || null;
+        await tx.controlActivation.update({
+          where: { id },
+          data: { displayName: next },
+        });
+        await controlAudit(tx, req, {
+          ownerId: owner.ownerId,
+          customerId: activation.customerId,
+          action: 'device.rename',
+          entityType: 'device',
+          entityId: id,
+          data: { from: activation.displayName, to: next },
+        });
+      }
+      if (ownerNote !== undefined) {
+        await tx.controlActivation.update({
+          where: { id },
+          data: { ownerNote: ownerNote || null },
+        });
+        await controlAudit(tx, req, {
+          ownerId: owner.ownerId,
+          customerId: activation.customerId,
+          action: 'device.note',
+          entityType: 'device',
+          entityId: id,
+        });
+      }
     });
     res.json({ ok: true });
   });
@@ -1489,6 +1538,9 @@ export function manageRouter(services: Services) {
         failedPins: person.failedPins,
         lockedUntil: person.lockedUntil,
         devices: person.devices ?? [],
+        restaurant: person.restaurant,
+        disabledReason: person.disabledReason,
+        mustChangePassword: person.mustChangePassword,
         updatedAt: person.updatedAt,
       })),
       logins: logins.map((event) => ({
@@ -1848,7 +1900,9 @@ export function manageRouter(services: Services) {
     const owner = getOwner(res);
     const input = parse(
       z.object({
-        platform: z.enum(['EXE', 'APK']),
+        // TERMINAL: the FastFood Terminal installer (1.19.0), offered by each restaurant
+        // server to its terminals, never newer than that server.
+        platform: z.enum(['EXE', 'APK', 'TERMINAL']),
         version: z.string().regex(/^\d+\.\d+\.\d+$/),
         url: z
           .string()

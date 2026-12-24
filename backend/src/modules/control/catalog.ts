@@ -1339,6 +1339,12 @@ const openRoutes = [
   // Platform administration of the cloud edition (not part of a restaurant).
   '* /platform/*',
   'GET /tenant/export',
+  // Versions and updates of the restaurant's own programs (1.19.0): never a feature.
+  'GET /app/updates',
+  'POST /app/updates/check',
+  'GET /app/terminal-update',
+  // Remote access through the central address (central server only).
+  '* /relay/*',
 ];
 
 type Matcher = { method: string; regex: RegExp; key: string | null };

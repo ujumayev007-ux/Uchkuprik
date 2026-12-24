@@ -108,7 +108,67 @@ export type LoginGate =
       // False when an unanswered request was already waiting (no new notification).
       created: boolean;
     }
-  | { status: 'rejected'; device: LoginDevice };
+  | { status: 'rejected'; device: LoginDevice }
+  | { status: 'blocked'; device: LoginDevice };
+
+/**
+ * A request relayed through fastfood.azum.uz (remote access). Set only by the relay
+ * middleware after it checked the relay's secret; never from a client header.
+ */
+export const isRemoteRequest = (req: Request) =>
+  (req as Request & { ffRemote?: boolean }).ffRemote === true;
+
+/** Permission that lets an Admin answer sign-in requests of the staff they manage. */
+export const ADMIN_APPROVER_PERMISSION = 'users.manage';
+
+/**
+ * Who answers a new request first: an Admin (users.manage, not an owner) when the
+ * restaurant has one besides the employee; the restaurant owner otherwise, and always
+ * for an owner's own devices.
+ */
+export async function firstStage(
+  db: Db | Tx,
+  user: { id: string; tenantId: string },
+): Promise<'ADMIN' | 'OWNER'> {
+  if (await isOwner(db, user.tenantId, user.id)) return 'OWNER';
+  const admin = await db.user.findFirst({
+    where: {
+      tenantId: user.tenantId,
+      id: { not: user.id },
+      status: 'ACTIVE',
+      deletedAt: null,
+      roles: {
+        some: { role: { permissions: { has: ADMIN_APPROVER_PERMISSION } } },
+        none: { role: { systemKey: 'owner' } },
+      },
+    },
+    select: { id: true },
+  });
+  return admin ? 'ADMIN' : 'OWNER';
+}
+
+/** After an Admin approved: does the restaurant's policy also ask the owner? */
+export async function ownerApprovalRequired(
+  db: Db | Tx,
+  device: { tenantId: string; userId: string; remote: boolean },
+): Promise<boolean> {
+  const tenant = await db.tenant.findUniqueOrThrow({
+    where: { id: device.tenantId },
+    select: { loginOwnerApproval: true, loginOwnerRoleIds: true },
+  });
+  if (device.remote || tenant.loginOwnerApproval === 'ALL') return true;
+  if (tenant.loginOwnerApproval === 'REMOTE_ONLY') return false;
+  if (!tenant.loginOwnerRoleIds.length) return false;
+  const role = await db.userRole.findFirst({
+    where: {
+      tenantId: device.tenantId,
+      userId: device.userId,
+      roleId: { in: tenant.loginOwnerRoleIds },
+    },
+    select: { userId: true },
+  });
+  return !!role;
+}
 
 type User = {
   id: string;
@@ -117,7 +177,7 @@ type User = {
   displayName: string;
 };
 
-async function isOwner(db: Db | Tx, tenantId: string, userId: string) {
+export async function isOwner(db: Db | Tx, tenantId: string, userId: string) {
   const role = await db.userRole.findFirst({
     where: { tenantId, userId, role: { systemKey: 'owner' } },
     select: { userId: true },
@@ -132,6 +192,9 @@ async function automaticApproval(
   req: Request,
   user: User,
 ): Promise<string | null> {
+  // Remote access (fastfood.azum.uz) is never approved automatically: a known password
+  // alone does not open the restaurant from the internet.
+  if (isRemoteRequest(req)) return null;
   // A FastFood terminal the Owner already approved (its own device cookie).
   const terminalToken = parseCookie(
     req.headers.cookie,
@@ -200,6 +263,7 @@ export async function gateLogin(
     return { status: 'approved', device };
   }
   if (device?.status === 'REJECTED') return { status: 'rejected', device };
+  if (device?.status === 'BLOCKED') return { status: 'blocked', device };
   if (
     device?.status === 'PENDING' &&
     device.expiresAt &&
@@ -270,6 +334,8 @@ export async function gateLogin(
   const expiresAt = new Date(
     now.getTime() + tenant.loginApprovalTtlMinutes * 60_000,
   );
+  const remote = isRemoteRequest(req);
+  const stage = await firstStage(tx, user);
   const request = {
     status: 'PENDING' as const,
     requestNonce: randomUUID(),
@@ -277,6 +343,11 @@ export async function gateLogin(
     expiresAt,
     decidedAt: null,
     decidedById: null,
+    stage,
+    adminApprovedAt: null,
+    adminApprovedById: null,
+    decisionReason: null,
+    remote,
     lastIp: ip,
     userAgent,
   };
@@ -307,6 +378,8 @@ export async function gateLogin(
       device: device.name,
       kind: device.kind,
       ip,
+      stage,
+      remote,
       expiresAt: expiresAt.toISOString(),
     },
   });
@@ -322,6 +395,7 @@ export async function gateLogin(
       device: device.name,
       ip: ip ?? '—',
       expires: localTime(expiresAt),
+      stage: stageLabel(stage, remote),
     },
     null,
     undefined,
@@ -331,6 +405,15 @@ export async function gateLogin(
   return { status: 'pending', device, created: true };
 }
 
+/** Who answers, in words (notifications). */
+export function stageLabel(stage: 'ADMIN' | 'OWNER', remote: boolean) {
+  const who =
+    stage === 'ADMIN'
+      ? 'Admin (keyin kerak bo‘lsa restoran egasi)'
+      : 'restoran egasi (Owner)';
+  return remote ? `${who} — masofaviy kirish (fastfood.azum.uz)` : who;
+}
+
 /** What the requesting device is told (no other user's data). */
 export function publicRequest(device: LoginDevice, now: Date) {
   const expired =
@@ -338,9 +421,13 @@ export function publicRequest(device: LoginDevice, now: Date) {
     (device.status === 'PENDING' &&
       !!device.expiresAt &&
       device.expiresAt <= now);
+  const status = expired ? 'EXPIRED' : device.status;
   return {
     requestId: device.id,
-    status: expired ? 'EXPIRED' : device.status,
+    status,
+    // Whose answer is awaited: ADMIN, then OWNER (older rows: OWNER).
+    stage: status === 'PENDING' ? (device.stage ?? 'OWNER') : null,
+    remote: device.remote,
     deviceName: device.name,
     expiresAt: device.expiresAt,
   };
@@ -349,7 +436,11 @@ export function publicRequest(device: LoginDevice, now: Date) {
 /** Owner view of a device row. */
 export function ownerView(
   device: LoginDevice & {
-    user: { displayName: string; username: string };
+    user: {
+      displayName: string;
+      username: string;
+      roles?: { role: { name: string; systemKey: string | null } }[];
+    };
   },
   now: Date,
   activeSessions = 0,
@@ -377,6 +468,14 @@ export function ownerView(
     firstIp: device.firstIp,
     revokedAt: device.revokedAt,
     createdAt: device.createdAt,
+    stage: device.status === 'PENDING' ? (device.stage ?? 'OWNER') : null,
+    remote: device.remote,
+    adminApprovedAt: device.adminApprovedAt,
+    decisionReason: device.decisionReason,
+    ownerNote: device.ownerNote,
+    roles: device.user.roles?.map((row) => row.role.name) ?? [],
+    isOwnerUser:
+      device.user.roles?.some((row) => row.role.systemKey === 'owner') ?? false,
     activeSessions,
   };
 }

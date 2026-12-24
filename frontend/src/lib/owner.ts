@@ -211,6 +211,9 @@ export type DeviceRow = {
   deviceName: string;
   // Owner's own name; the Windows name as reported by the computer.
   displayName?: string | null;
+  ownerNote?: string | null;
+  remoteAllowed?: boolean;
+  remoteCode?: string | null;
   hostname?: string | null;
   // FastFood application Device ID (device key fingerprint).
   deviceId?: string;

@@ -7,9 +7,23 @@ const { contextBridge, ipcRenderer } = require('electron');
 // sandboxed preload can not read files itself).
 const kind = ipcRenderer.sendSync('shell:kind');
 contextBridge.exposeInMainWorld('fastfoodShell', {
-  kind: ['admin', 'cashier', 'waiter', 'kitchen', 'tv', 'universal'].includes(kind)
+  kind: ['admin', 'cashier', 'waiter', 'kitchen', 'tv', 'universal'].includes(
+    kind,
+  )
     ? kind
     : 'admin',
+  version: ipcRenderer.sendSync('shell:version'),
+  // This application's own updates (signed release from the restaurant server).
+  updates: {
+    check: () => ipcRenderer.invoke('terminal-updates:check'),
+    install: () => ipcRenderer.invoke('terminal-updates:install'),
+    onProgress: (callback) => {
+      const listener = (_event, percent) => callback(Number(percent) || 0);
+      ipcRenderer.on('terminal-updates:progress', listener);
+      return () =>
+        ipcRenderer.removeListener('terminal-updates:progress', listener);
+    },
+  },
 });
 // The Kassa application's own receipt printer (this computer only); the FastFood
 // application has it too, for whoever opens the Kassa on this computer.

@@ -1,10 +1,15 @@
 // Uzbek (Latin) is the default and reference catalog. Russian and English catalogs
 // must provide the same keys (enforced by the Catalog type in i18n.ts).
 import { control, owner } from './owner-uz';
+import { appUpdates, balance, ownerAccounts, ownerRemote } from './access-uz';
 
 export const uz = {
   owner,
   control,
+  balance,
+  appUpdates,
+  ownerAccounts,
+  ownerRemote,
   common: {
     save: 'Saqlash',
     cancel: 'Bekor qilish',
@@ -183,6 +188,11 @@ export const uz = {
     lastLogin: 'Oxirgi kirish',
     disableConfirm:
       'Xodimning barcha seanslari yakunlanadi va u tizimga kira olmaydi. Davom etasizmi?',
+    disableReason: 'O‘chirish sababi',
+    disableReasonHint:
+      'Sabab audit jurnalida va restoran egasining (Owner) panelida ko‘rinadi.',
+    disabledBecause: 'Sabab: {reason}',
+    mustChange: 'Parolni almashtirishi kerak',
     deleteUser: 'Xodimni o‘chirish',
     deleteConfirm:
       'Xodim ro‘yxatdan olib tashlanadi, seanslari va PIN-kodi o‘chiriladi. Uning buyurtma, to‘lov va audit tarixi saqlanib qoladi. Davom etasizmi?',
@@ -3044,32 +3054,93 @@ export const uz = {
     ttlUnits: { minute: 'daqiqa', hour: 'soat', day: 'kun' },
     ttlRange: 'Muddat 15 daqiqadan 1 yilgacha (365 kun) bo‘lishi kerak.',
     ttlSaved: 'Muddat saqlandi.',
+    ttlCurrent: 'Hozirgi muddat: {value}',
     via: {
       owner: 'Owner tasdiqladi',
+      admin: 'Admin tasdiqladi',
       terminal: 'Tasdiqlangan terminal',
       server_console: 'Server kompyuterining o‘zi',
       first_owner_device: 'Egasining birinchi qurilmasi',
     } as Record<string, string>,
     status: {
-      PENDING: 'Kutmoqda',
-      APPROVED: 'Tasdiqlangan',
-      REJECTED: 'Rad etilgan',
-      REVOKED: 'Bekor qilingan',
-      EXPIRED: 'Muddati tugagan',
+      PENDING: 'Tasdiq kutilmoqda',
+      APPROVED: 'Tasdiqlandi',
+      REJECTED: 'Rad etildi',
+      REVOKED: 'Ruxsat bekor qilingan',
+      EXPIRED: 'Muddati tugadi',
+      BLOCKED: 'Qurilma bloklangan',
     } as Record<string, string>,
+    stage: {
+      ADMIN: 'Admin tasdig‘i kutilmoqda',
+      OWNER: 'Owner tasdig‘i kutilmoqda',
+    } as Record<string, string>,
+    remoteBadge: 'Masofaviy (fastfood.azum.uz)',
+    roles: 'Rollari',
+    adminApproved: 'Admin tasdiqlagan',
+    reasonLabel: 'Sabab (ixtiyoriy)',
+    reason: 'Sabab',
+    note: 'Owner izohi',
+    noteTitle: 'Qurilma haqida izoh',
+    noteSaved: 'Izoh saqlandi.',
+    approvedToOwner:
+      'Admin tasdiqladi. Endi restoran egasining (Owner) tasdig‘i kutilmoqda.',
+    block: 'Bloklash',
+    unblock: 'Blokdan chiqarish',
+    blocked: 'Qurilma bloklandi, undagi seanslar yakunlandi.',
+    unblocked: 'Blok olib tashlandi: keyingi kirishda yana so‘raladi.',
+    confirmBlock:
+      '“{device}” ({employee}) qurilmasi bloklansinmi? Undagi seanslar yakunlanadi va bu qurilma faqat restoran egasi blokdan chiqargandan keyin qayta so‘rov yubora oladi.',
+    select: 'Tanlash',
+    bulkApprove: 'Tanlanganlarni tasdiqlash ({count})',
+    bulkReject: 'Tanlanganlarni rad etish ({count})',
+    bulkDone: 'Bajarildi: {ok} ta, bajarilmadi: {failed} ta.',
+    adminView:
+      'Siz Admin sifatida xodimlarning so‘rovlarini ko‘rib chiqasiz. Tasdiqlash xodimning rolini o‘zgartirmaydi — rollar «Xodimlar» bo‘limida alohida beriladi. Siyosat talab qilsa, so‘rov keyin restoran egasiga (Owner) o‘tadi.',
+    roleNote:
+      'Qurilmani tasdiqlash xodimga yangi rol bermaydi: u o‘zining hozirgi rollari bilan kiradi.',
+    policyTitle: 'Tasdiqlash tartibi',
+    policyHint:
+      'Yangi qurilma so‘rovini avval Admin (xodimlarni boshqarish huquqi bor xodim) ko‘radi. Quyida restoran egasining (Owner) tasdig‘i qachon ham kerakligini tanlang. Egasining o‘z qurilmalari va masofaviy kirishlar har doim Owner tasdig‘ini talab qiladi.',
+    policy: {
+      ALL: 'Har bir yangi qurilma uchun Owner tasdig‘i kerak (tavsiya etiladi)',
+      ROLES:
+        'Faqat tanlangan rollar va masofaviy kirish uchun Owner tasdig‘i kerak',
+      REMOTE_ONLY: 'Faqat masofaviy kirish uchun Owner tasdig‘i kerak',
+    } as Record<string, string>,
+    policyRoles: 'Owner tasdig‘i kerak bo‘lgan rollar',
+    policySaved: 'Tasdiqlash tartibi saqlandi.',
+    remoteTitle: 'Masofaviy kirish (fastfood.azum.uz)',
+    remoteHint:
+      'Yoqilsa, xodimlar internet orqali fastfood.azum.uz sahifasidan shu restoranga kira oladi. Har bir yangi masofaviy qurilma restoran egasining tasdig‘ini talab qiladi; restoran ichidagi (LAN) ish internetga bog‘liq emas va to‘xtamaydi. Bundan tashqari dastur sotuvchisi (Owner paneli) ham shu restoran uchun masofaviy kirishga ruxsat berishi kerak.',
+    remoteOn: 'Masofaviy kirish yoqilgan',
+    remoteOff: 'Masofaviy kirish o‘chirilgan',
+    remoteEnable: 'Yoqish',
+    remoteDisable: 'O‘chirish',
+    remoteSaved: 'Masofaviy kirish sozlamasi saqlandi.',
+    confirmRemote:
+      'Masofaviy kirish yoqilsinmi? Internetdan kirgan har bir yangi qurilma baribir sizning tasdig‘ingizni kutadi.',
     banner:
       'Yangi qurilmadan kirish so‘rovlari: {count} ta. Tasdiqlash yoki rad etish uchun oching.',
     open: 'Ochish',
     recovery:
       'Restoran egasi telefonini yoki kompyuterini yo‘qotsa: server (kassa) kompyuterida yoki tasdiqlangan terminalda o‘z hisobi bilan kirib shu sahifada tasdiqlaydi. Parol esdan chiqqan bo‘lsa — dastur sotuvchisining qo‘llab-quvvatlash xizmati orqali odatdagi parol tiklash tartibi.',
-    waitingTitle: 'Restoran egasining tasdig‘i kutilmoqda',
+    waitingTitle: 'Tasdiq kutilmoqda',
     waitingText:
-      'Bu qurilmadan ({device}) birinchi marta kiryapsiz. Restoran egasi (Owner) so‘rovni ko‘rib, tasdiqlashi kerak. Tasdiqlangach kirish o‘zi davom etadi — oynani yopmang.',
+      'Bu qurilmadan ({device}) birinchi marta kiryapsiz. So‘rov ko‘rib chiqilmoqda. Tasdiqlangach kirish o‘zi davom etadi — oynani yopmang.',
+    waitingStage: {
+      ADMIN:
+        'Hozir: restoran Admini tasdig‘i kutilmoqda. Admin tasdiqlagach, kerak bo‘lsa restoran egasi (Owner) ham tasdiqlaydi.',
+      OWNER: 'Hozir: restoran egasining (Owner) tasdig‘i kutilmoqda.',
+    } as Record<string, string>,
+    waitingRemote:
+      'Bu masofaviy kirish (fastfood.azum.uz orqali) — restoran egasining tasdig‘i albatta kerak.',
+    blockedNow:
+      'Bu qurilma bloklangan. Faqat restoran egasi (Owner) blokdan chiqarishi mumkin.',
     waitingUntil: 'So‘rov {time} gacha amal qiladi.',
     waitingCancel: 'Bekor qilish',
     approvedNow: 'Tasdiqlandi! Kirilmoqda…',
     rejectedNow:
-      'Restoran egasi bu qurilmadan kirishni rad etdi. Boshqa qurilmadan kiring yoki restoran egasiga murojaat qiling.',
+      'Bu qurilmadan kirish rad etildi. Admin yoki restoran egasi (Owner) «Qayta so‘rashga ruxsat» bersa, qayta kirib yangi so‘rov yuborasiz.',
     expiredNow:
       'So‘rov muddati tugadi, javob berilmadi. Qayta kirib yangi so‘rov yuboring.',
   },

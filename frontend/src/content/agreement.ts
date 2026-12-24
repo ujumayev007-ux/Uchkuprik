@@ -1,6 +1,6 @@
 // FastFood mijoz shartnomasi. Versiya o‘zgarsa, backend/src/modules/auth/agreement.routes.ts
 // dagi AGREEMENT_VERSION ham o‘zgartiriladi: restoran egasi yangi matnni qayta qabul qiladi.
-export const AGREEMENT_VERSION = '2026-12-23';
+export const AGREEMENT_VERSION = '2026-12-24';
 
 export const AGREEMENT_TITLE =
   'FastFood dasturidan foydalanish bo‘yicha mijoz shartnomasi';
@@ -53,7 +53,15 @@ export const AGREEMENT_CLAUSES: AgreementClause[] = [
   },
   {
     title: 'Hisobni tiklash, parolni almashtirish va qurilmani almashtirish',
-    text: 'Xodim parolini yoki PIN-kodini restoran egasi yoki administratori restoran serverida yangidan o‘rnatadi; Owner paneli orqali faqat qulflangan hisobni ochish va seanslarni yakunlash mumkin. Restoran egasining hisobini tiklash yoki server kompyuterini almashtirish Mijoz shaxsi tasdiqlangandan keyin, zaxira nusxadan foydalangan holda va litsenziya tartibiga muvofiq amalga oshiriladi.',
+    text: 'Xodim parolini yoki PIN-kodini restoran egasi yoki administratori restoran serverida yangidan o‘rnatadi. Restoran egasining hisobini tiklash yoki server kompyuterini almashtirish Mijoz shaxsi tasdiqlangandan keyin, zaxira nusxadan foydalangan holda va litsenziya tartibiga muvofiq amalga oshiriladi.',
+  },
+  {
+    title: 'Hisoblarni Owner tomonidan boshqarish va parollarni ko‘ra olmaslik',
+    text: 'Owner (dastur egasi) Owner paneli orqali xodimlar hisoblarini boshqarishi mumkin: login, xodim, rol, restoran, holat va kirish qurilmalarini ko‘rish; parolni tiklash (bir martalik vaqtinchalik parol berish — xodim birinchi kirishda yangi parol o‘rnatishi shart); seanslarni yakunlash; qurilmani bekor qilish yoki bloklash; hisobni sabab ko‘rsatgan holda o‘chirib qo‘yish yoki tiklash. Biroq Owner ham, restoran administratori ham mavjud parol yoki PIN-kodni ko‘ra olmaydi, tiklab o‘qiy olmaydi va eksport qila olmaydi: ular faqat bir tomonlama xesh ko‘rinishida saqlanadi. Vaqtinchalik parol faqat yaratilgan paytda bir marta ko‘rsatiladi va hech qayerda saqlanmaydi. Har bir bunday amal sababi, vaqti va bajaruvchisi bilan audit jurnaliga yoziladi.',
+  },
+  {
+    title: 'Masofaviy kirish (fastfood.azum.uz orqali)',
+    text: 'Restoran serveriga internet orqali kirish faqat restoran egasi o‘z serverida va Owner markaziy serverda ruxsat berganda ishlaydi. Restoran serveri internetga port ochmaydi: u markaziy server bilan imzolangan chiquvchi aloqa o‘rnatadi. Masofadan kirgan har bir yangi qurilma restoran egasining tasdig‘ini kutadi; tasdiqlanmagan, rad etilgan, muddati o‘tgan yoki bloklangan qurilma tizimga kira olmaydi. Masofaviy kirish o‘chirilsa yoki internet uzilsa ham restoran serveri mahalliy tarmoqda to‘xtovsiz ishlashda davom etadi.',
   },
   {
     title:

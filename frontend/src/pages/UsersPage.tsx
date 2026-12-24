@@ -43,6 +43,8 @@ type User = {
   mfaEnabled: boolean;
   locked: boolean;
   lastLoginAt: string | null;
+  disabledReason?: string | null;
+  mustChangePassword?: boolean;
 };
 
 export function useRoles() {
@@ -315,6 +317,8 @@ export function UsersPage() {
     kind: 'pin' | 'password';
   } | null>(null);
   const [query, setQuery] = useState('');
+  const [disabling, setDisabling] = useState<User | null>(null);
+  const [reason, setReason] = useState('');
   const manage = can(me, 'users.manage');
   const roleName = new Map(
     (roles.data ?? []).map((role) => [role.id, role.name]),
@@ -406,6 +410,17 @@ export function UsersPage() {
                     ) : (
                       <Badge tone="danger">{t.common.disabled}</Badge>
                     )}
+                    {user.status !== 'ACTIVE' && user.disabledReason && (
+                      <span className="muted small">
+                        {t.users.disabledBecause.replace(
+                          '{reason}',
+                          user.disabledReason,
+                        )}
+                      </span>
+                    )}
+                    {user.mustChangePassword && (
+                      <Badge tone="warning">{t.users.mustChange}</Badge>
+                    )}
                     {user.locked && (
                       <Badge tone="warning">{t.users.locked}</Badge>
                     )}
@@ -470,13 +485,9 @@ export function UsersPage() {
                             (user.status === 'ACTIVE' ? (
                               <button
                                 className="danger"
-                                onClick={async () => {
-                                  if (await confirm(t.users.disableConfirm))
-                                    await action(() =>
-                                      post(`/users/${user.id}/status`, {
-                                        status: 'DISABLED',
-                                      }),
-                                    );
+                                onClick={() => {
+                                  setReason('');
+                                  setDisabling(user);
                                 }}
                               >
                                 {t.users.disable}
@@ -499,9 +510,7 @@ export function UsersPage() {
                               className="danger"
                               onClick={async () => {
                                 if (await confirm(t.users.deleteConfirm))
-                                  await action(() =>
-                                    del(`/users/${user.id}`),
-                                  );
+                                  await action(() => del(`/users/${user.id}`));
                               }}
                             >
                               {t.users.deleteUser}
@@ -546,6 +555,43 @@ export function UsersPage() {
         />
       )}
       {confirmElement}
+      <Dialog
+        open={disabling !== null}
+        title={`${t.users.disable}: ${disabling?.displayName ?? ''}`}
+        description={t.users.disableConfirm}
+        onClose={() => setDisabling(null)}
+        footer={
+          <>
+            <Button onClick={() => setDisabling(null)}>
+              {t.common.cancel}
+            </Button>
+            <Button
+              variant="danger"
+              onClick={async () => {
+                const target = disabling;
+                if (!target) return;
+                setDisabling(null);
+                await action(() =>
+                  post(`/users/${target.id}/status`, {
+                    status: 'DISABLED',
+                    ...(reason.trim() ? { reason: reason.trim() } : {}),
+                  }),
+                );
+              }}
+            >
+              {t.users.disable}
+            </Button>
+          </>
+        }
+      >
+        <TextField
+          label={t.users.disableReason}
+          hint={t.users.disableReasonHint}
+          maxLength={300}
+          value={reason}
+          onChange={(event) => setReason(event.target.value)}
+        />
+      </Dialog>
     </>
   );
 }

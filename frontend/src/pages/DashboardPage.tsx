@@ -4,6 +4,7 @@ import { navItems, useBranches } from '../components/AppShell';
 import { Badge, PageHeader } from '../components/ui';
 import { useBranding } from '../lib/branding';
 import { ClockCard } from './AttendancePage';
+import { BalanceCard } from './BalanceCard';
 import { t } from '../i18n';
 
 export function DashboardPage() {
@@ -26,6 +27,7 @@ export function DashboardPage() {
       />
       <div className="grid-cards">
         <ClockCard />
+        <BalanceCard compact />
         <section className="card">
           <h2>{t.dashboard.activeBranch}</h2>
           <p className="big">

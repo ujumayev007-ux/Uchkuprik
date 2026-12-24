@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState, type ReactNode } from 'react';
+import { AccountsTab } from './OwnerAccounts';
 import {
   Button,
   Checkbox,
@@ -465,6 +466,7 @@ type Tab =
   | 'design'
   | 'events'
   | 'registry'
+  | 'accounts'
   | 'local';
 
 /** SUPER_OWNER console: shown on the central server after Owner sign-in. */
@@ -523,6 +525,7 @@ export function OwnerConsole({
     ['registry', o.tabs.registry],
     ['customers', o.tabs.customers],
     ['devices', o.tabs.devices],
+    ['accounts', o.tabs.accounts],
     ['releases', o.tabs.releases],
     ['security', o.tabs.security],
     ['audit', o.tabs.audit],
@@ -560,6 +563,7 @@ export function OwnerConsole({
           <LoadingState />
         ))}
       {tab === 'devices' && <DevicesTab />}
+      {tab === 'accounts' && <AccountsTab />}
       {tab === 'releases' && <ReleasesTab />}
       {tab === 'security' && (
         <SecurityTab

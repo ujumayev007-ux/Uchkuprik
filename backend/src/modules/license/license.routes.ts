@@ -27,6 +27,8 @@ const open = [
   // Recovery: the restaurant can still take its own data out after the licence ended.
   /^\/reports\/(export|preview|layout)$/,
   /^\/tenant\/export/,
+  // An expired licence must still be able to take a fixed version (1.19.0).
+  /^\/app\/(updates|updates\/check|terminal-update)$/,
 ];
 
 /** Self-hosted installs stop working (data kept) when the licence has expired. */
@@ -86,6 +88,54 @@ export function licenseRouter(services: Services) {
       data: { customer: payload.customer, expiresAt: payload.expiresAt },
     });
     res.json(await licenseStatus(services));
+  });
+
+  // Balance the Owner keeps for this restaurant (Admin → Obuna / Boshqaruv paneli). The
+  // figures come from the centre's signed heartbeat answer; the restaurant only ever
+  // sees its own. Visible to the owner and to staff allowed to see finance or settings.
+  const billingAllowed = (auth: ReturnType<typeof getAuth>) =>
+    auth.tenantKind === 'BUSINESS' &&
+    (auth.roleKeys.includes('owner') ||
+      auth.permissions.has('finance.view') ||
+      auth.permissions.has('settings.manage'));
+
+  async function billingView() {
+    const runtime = services.controlRuntime;
+    const link = runtime ? await runtime.link() : null;
+    const status = runtime ? await runtime.status().catch(() => null) : null;
+    return {
+      linked: !!link,
+      billing: (link?.billing ?? null) as Record<string, unknown> | null,
+      asOf: link?.billingAsOf ?? null,
+      lastContactAt: link?.lastContactAt ?? null,
+      lastError: link?.lastError ?? null,
+      online: status ? status.mode === 'ONLINE' : false,
+      heartbeatSeconds: status?.timing.heartbeatSeconds ?? 60,
+    };
+  }
+
+  router.get('/license/billing', requireAuth(), async (_req, res) => {
+    const auth = getAuth(res);
+    if (!billingAllowed(auth)) throw errors.forbidden();
+    res.json(await billingView());
+  });
+
+  // "Yangilash": checks in with the centre now (at most every 10 seconds).
+  let lastRefresh = 0;
+  router.post('/license/billing/refresh', requireAuth(), async (_req, res) => {
+    const auth = getAuth(res);
+    if (!billingAllowed(auth)) throw errors.forbidden();
+    const runtime = services.controlRuntime;
+    let beat: string | null = null;
+    if (
+      runtime &&
+      (await runtime.link()) &&
+      Date.now() - lastRefresh > 10_000
+    ) {
+      lastRefresh = Date.now();
+      beat = await runtime.beat().catch(() => 'offline');
+    }
+    res.json({ beat, ...(await billingView()) });
   });
 
   return router;

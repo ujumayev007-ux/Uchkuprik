@@ -53,7 +53,7 @@ export const defaultTemplates: Record<NotificationEvent, string> = {
   incident:
     '⚠️ Hodisa ({{severity}}): {{title}}\nFilial: {{branch}}\n{{description}}\n🕒 {{time}}',
   'device.approval':
-    '🔐 Yangi qurilmadan kirish so‘rovi\nRestoran: {{restaurant}}\nXodim: {{employee}} ({{username}})\nQurilma: {{device}}\nIP manzil: {{ip}}\nJavob berish muddati: {{expires}}\nTasdiqlash yoki rad etish: FastFood → Kirish qurilmalari (faqat restoran egasi).\n🕒 {{time}}',
+    '🔐 Yangi qurilmadan kirish so‘rovi\nRestoran: {{restaurant}}\nXodim: {{employee}} ({{username}})\nQurilma: {{device}}\nIP manzil: {{ip}}\nJavob berish muddati: {{expires}}\nKim tasdiqlaydi: {{stage}}\nTasdiqlash yoki rad etish: FastFood → Kirish qurilmalari.\n🕒 {{time}}',
   test: '✅ Sinov xabari. Fast Food bildirishnomalari shu chatga keladi.\n🕒 {{time}}',
 };
 

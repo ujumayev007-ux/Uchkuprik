@@ -17,6 +17,7 @@ import { formatDateTime } from '../../lib/format';
 import {
   ownerApi,
   ownerPatch,
+  ownerPut,
   ownerPost,
   type DeviceRow,
   type Presence,
@@ -50,7 +51,7 @@ export function DeviceCards({
   // "Qurilma nomini o‘zgartirish" / "Windows nomini o‘zgartirish".
   const [naming, setNaming] = useState<{
     device: DeviceRow;
-    kind: 'display' | 'host';
+    kind: 'display' | 'host' | 'note' | 'remote';
     value: string;
   } | null>(null);
   const run = async (action: () => Promise<unknown>, message?: string) => {
@@ -88,6 +89,14 @@ export function DeviceCards({
             <div className="toolbar">
               <div className="grow">
                 <strong>{device.displayName || device.deviceName}</strong>
+                <div className="muted small">
+                  {device.remoteAllowed && device.remoteCode
+                    ? t.ownerRemote.on.replace('{code}', device.remoteCode)
+                    : t.ownerRemote.off}
+                </div>
+                {device.ownerNote && (
+                  <div className="muted small">📝 {device.ownerNote}</div>
+                )}
                 {device.customerName && (
                   <span className="muted"> · {device.customerName}</span>
                 )}
@@ -293,6 +302,32 @@ export function DeviceCards({
               >
                 {d.rename}
               </Button>
+              <Button
+                size="sm"
+                disabled={busy}
+                onClick={() =>
+                  setNaming({
+                    device,
+                    kind: 'note',
+                    value: device.ownerNote ?? '',
+                  })
+                }
+              >
+                {t.ownerAccounts.noteTitle}
+              </Button>
+              <Button
+                size="sm"
+                disabled={busy}
+                onClick={() =>
+                  setNaming({
+                    device,
+                    kind: 'remote',
+                    value: device.remoteCode ?? '',
+                  })
+                }
+              >
+                {t.ownerRemote.button}
+              </Button>
               {device.status === 'ACTIVE' && (
                 <Button
                   size="sm"
@@ -462,33 +497,84 @@ export function DeviceCards({
       {naming && (
         <Dialog
           open
-          title={naming.kind === 'display' ? d.renameTitle : d.hostRenameTitle}
+          title={
+            naming.kind === 'remote'
+              ? t.ownerRemote.title
+              : naming.kind === 'note'
+                ? t.ownerAccounts.noteTitle
+                : naming.kind === 'display'
+                  ? d.renameTitle
+                  : d.hostRenameTitle
+          }
           description={
-            naming.kind === 'display' ? d.renameHint : d.hostRenameHint
+            naming.kind === 'remote'
+              ? t.ownerRemote.hint
+              : naming.kind === 'note'
+                ? undefined
+                : naming.kind === 'display'
+                  ? d.renameHint
+                  : d.hostRenameHint
           }
           onClose={() => setNaming(null)}
           footer={
             <>
               <Button onClick={() => setNaming(null)}>{t.common.cancel}</Button>
+              {naming.kind === 'remote' && naming.device.remoteAllowed && (
+                <Button
+                  variant="danger"
+                  busy={busy}
+                  onClick={async () => {
+                    const target = naming;
+                    const ok = await run(
+                      () =>
+                        ownerPut(`/devices/${target.device.id}/remote`, {
+                          allowed: false,
+                        }),
+                      t.ownerRemote.denied,
+                    );
+                    if (ok) setNaming(null);
+                  }}
+                >
+                  {t.ownerRemote.deny}
+                </Button>
+              )}
               <Button
                 variant="primary"
                 busy={busy}
-                disabled={naming.kind === 'host' && !naming.value.trim()}
+                disabled={
+                  (naming.kind === 'host' || naming.kind === 'remote') &&
+                  !naming.value.trim()
+                }
                 onClick={async () => {
                   const target = naming;
                   const ok = await run(
                     () =>
-                      target.kind === 'display'
-                        ? ownerPatch(`/devices/${target.device.id}`, {
-                            displayName: target.value.trim() || null,
+                      target.kind === 'remote'
+                        ? ownerPut(`/devices/${target.device.id}/remote`, {
+                            allowed: true,
+                            code: target.value.trim().toLowerCase(),
                           })
-                        : ownerPost(
-                            `/devices/${target.device.id}/rename-host`,
-                            {
-                              name: target.value.trim(),
-                            },
-                          ),
-                    target.kind === 'display' ? d.renamed : d.hostRenameSent,
+                        : target.kind === 'note'
+                          ? ownerPatch(`/devices/${target.device.id}`, {
+                              ownerNote: target.value.trim() || null,
+                            })
+                          : target.kind === 'display'
+                            ? ownerPatch(`/devices/${target.device.id}`, {
+                                displayName: target.value.trim() || null,
+                              })
+                            : ownerPost(
+                                `/devices/${target.device.id}/rename-host`,
+                                {
+                                  name: target.value.trim(),
+                                },
+                              ),
+                    target.kind === 'remote'
+                      ? t.ownerRemote.saved
+                      : target.kind === 'note'
+                        ? t.ownerAccounts.noteSaved
+                        : target.kind === 'display'
+                          ? d.renamed
+                          : d.hostRenameSent,
                   );
                   if (ok) setNaming(null);
                 }}
@@ -500,10 +586,22 @@ export function DeviceCards({
         >
           <TextField
             label={
-              naming.kind === 'display' ? d.renameTitle : d.hostRenameTitle
+              naming.kind === 'remote'
+                ? t.ownerRemote.code
+                : naming.kind === 'note'
+                  ? t.ownerAccounts.noteTitle
+                  : naming.kind === 'display'
+                    ? d.renameTitle
+                    : d.hostRenameTitle
             }
             value={naming.value}
-            maxLength={naming.kind === 'display' ? 80 : 15}
+            maxLength={
+              naming.kind === 'note'
+                ? 300
+                : naming.kind === 'display' || naming.kind === 'remote'
+                  ? 80
+                  : 15
+            }
             placeholder={naming.device.hostname ?? naming.device.deviceName}
             onChange={(event) =>
               setNaming({ ...naming, value: event.target.value })

@@ -16,6 +16,7 @@ import { auditRouter } from './modules/audit/audit.routes.js';
 import { authRouter } from './modules/auth/auth.routes.js';
 import { loginDevicesRouter } from './modules/auth/login-devices.routes.js';
 import { agreementRouter } from './modules/auth/agreement.routes.js';
+import { updatesRouter } from './modules/control/updates.routes.js';
 import { billingRouter } from './modules/billing/billing.routes.js';
 import { brandsRouter } from './modules/brands/brands.routes.js';
 import { franchiseRouter } from './modules/franchise/franchise.routes.js';
@@ -41,6 +42,8 @@ import { deviceRouter } from './modules/control/device.routes.js';
 import { enforceControl } from './modules/control/enforce.js';
 import { controlInstallRouter } from './modules/control/install.routes.js';
 import { manageRouter } from './modules/control/manage.routes.js';
+import { accountsRouter } from './modules/control/accounts.routes.js';
+import { relayProxy, relayRouter } from './modules/relay/hub.js';
 import { registryRouter } from './modules/control/registry.js';
 import { workflowRouter } from './modules/control/workflow.routes.js';
 import { remoteRouter } from './modules/control/remote.routes.js';
@@ -228,6 +231,9 @@ export function createApp({
     }
   });
   if (services) {
+    // Remote access: a browser that chose a business code reaches that restaurant
+    // server through its outgoing socket (central server only, before body parsers).
+    if (services.control?.plane) app.use('/api', relayProxy(services));
     // Photo evidence is uploaded as a raw image body (size and type checked again).
     app.use(
       '/api/operations/evidence',
@@ -293,6 +299,7 @@ export function createApp({
       authRouter,
       loginDevicesRouter,
       agreementRouter,
+      updatesRouter,
       usersRouter,
       rolesRouter,
       branchesRouter,
@@ -336,6 +343,8 @@ export function createApp({
       for (const router of [
         ownerRouter,
         manageRouter,
+        accountsRouter,
+        relayRouter,
         registryRouter,
         workflowRouter,
         remoteRouter,

@@ -19,6 +19,7 @@ import {
   verifyValue,
 } from './keys.js';
 import { controlAudit } from './owner.js';
+import { billingSnapshot } from './balance.js';
 import { recordEvent } from './registry.js';
 import { buildBundle } from '../branding/bundle.js';
 import {
@@ -490,13 +491,22 @@ export function deviceRouter(services: Services) {
           failedLogins: z.number().int().min(0).max(1_000_000),
           failedPins: z.number().int().min(0).max(1_000_000),
           lockedUntil: z.iso.datetime().nullable(),
+          // 1.19.0 installs (older ones leave them out).
+          restaurant: z.string().max(100).nullable().optional(),
+          disabledReason: z.string().max(300).nullable().optional(),
+          mustChangePassword: z.boolean().optional(),
           devices: z
             .array(
               z.object({
+                id: z.string().max(64).optional(),
                 name: z.string().max(80),
                 kind: z.string().max(20),
                 status: z.string().max(20),
+                stage: z.string().max(10).nullable().optional(),
+                remote: z.boolean().optional(),
                 lastUsedAt: z.iso.datetime().nullable(),
+                requestedAt: z.iso.datetime().nullable().optional(),
+                lastIp: z.string().max(60).nullable().optional(),
               }),
             )
             .max(10)
@@ -687,6 +697,9 @@ export function deviceRouter(services: Services) {
               ? new Date(person.lockedUntil)
               : null,
             devices: person.devices as Prisma.InputJsonValue,
+            restaurant: person.restaurant ?? null,
+            disabledReason: person.disabledReason ?? null,
+            mustChangePassword: person.mustChangePassword ?? false,
             removedAt: null,
           };
           await tx.controlStaff.upsert({
@@ -780,6 +793,33 @@ export function deviceRouter(services: Services) {
           ) % 100;
         return bucket < release.rolloutPercent;
       });
+    // FastFood Terminal installer for this restaurant's terminals (1.19.0): the newest
+    // released one that is not newer than the server itself (server first, then terminals).
+    const terminalRelease =
+      activation.platform === 'ANDROID'
+        ? null
+        : ((
+            await db.controlRelease.findMany({
+              where: { platform: 'TERMINAL', stage: { in: ['STAGED', 'ALL'] } },
+              orderBy: { createdAt: 'desc' },
+              take: 20,
+            })
+          )
+            .filter(
+              (release) =>
+                compareVersions(release.version, current) <= 0 &&
+                (release.stage === 'ALL' ||
+                  Number.parseInt(
+                    createHash('sha256')
+                      .update(`${activation.id}:${release.version}`)
+                      .digest('hex')
+                      .slice(0, 6),
+                    16,
+                  ) %
+                    100 <
+                    release.rolloutPercent),
+            )
+            .sort((x, y) => compareVersions(y.version, x.version))[0] ?? null);
     const { document } = issueGrant(services, {
       customer: activation.customer,
       license: activation.license,
@@ -841,6 +881,13 @@ export function deviceRouter(services: Services) {
       // Server migration: the signed answer carries the new address of the centre.
       relocate: services.control?.relocateTo ?? null,
       branding,
+      // The restaurant's balance and its latest entries (Admin → Obuna), 1.19.0.
+      billing:
+        activation.status === 'ACTIVE'
+          ? await billingSnapshot(db, activation.customerId, at).catch(
+              () => null,
+            )
+          : null,
       update: candidate
         ? {
             version: candidate.version,
@@ -849,6 +896,23 @@ export function deviceRouter(services: Services) {
             size: candidate.size,
             notes: candidate.notes,
             signature: candidate.signature,
+            publishedAt: candidate.createdAt.toISOString(),
+          }
+        : null,
+      // Remote access through the central address (Owner switch + business code).
+      remote: {
+        allowed: activation.remoteAllowed && !!activation.remoteCode,
+        code: activation.remoteAllowed ? activation.remoteCode : null,
+      },
+      terminalUpdate: terminalRelease
+        ? {
+            version: terminalRelease.version,
+            url: terminalRelease.url,
+            sha256: terminalRelease.sha256,
+            size: terminalRelease.size,
+            notes: terminalRelease.notes,
+            signature: terminalRelease.signature,
+            publishedAt: terminalRelease.createdAt.toISOString(),
           }
         : null,
     });

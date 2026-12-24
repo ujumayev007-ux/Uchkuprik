@@ -390,6 +390,22 @@ ipcMain.on('shell:kind', (event) => {
   event.returnValue = KIND;
 });
 
+// Version of this application (Admin → Versiya va yangilanishlar).
+ipcMain.on('shell:version', (event) => {
+  event.returnValue = app.getVersion();
+});
+
+// In-app Terminal updates: signed release from the restaurant server, SHA-256 checked.
+require('./terminal-updates.cjs').registerTerminalUpdates({
+  serverUrl: () => currentUrl,
+  publicKey: baked.controlPublicKey ?? null,
+  log,
+  send: (channel, data) => {
+    for (const window of BrowserWindow.getAllWindows())
+      if (!window.isDestroyed()) window.webContents.send(channel, data);
+  },
+});
+
 // Receipt and kitchen printers of the Kassa computer (shared with the Kassa server edition).
 require('./printers.cjs')({
   enabled: () => KIND === 'cashier' || KIND === 'universal',

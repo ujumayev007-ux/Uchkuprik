@@ -65,6 +65,8 @@ export type Services = {
   controlView?: ControlViewProvider;
   // Customer-side agent (self-hosted installs only).
   controlRuntime?: ControlRuntime;
+  // Central server only: sockets of restaurant servers open for remote access.
+  relayHub?: import('./modules/relay/hub.js').RelayHub;
   // Requests per minute. Defaults suit production; tests raise them.
   limits?: {
     credentialsPerMinute?: number;

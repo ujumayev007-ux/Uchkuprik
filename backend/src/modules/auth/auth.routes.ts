@@ -303,6 +303,13 @@ export function authRouter(services: Services) {
           'loginDeviceRejected',
           request,
         );
+      if (outcome.gate.status === 'blocked')
+        throw new AppError(
+          403,
+          'DEVICE_BLOCKED',
+          'loginDeviceBlocked',
+          request,
+        );
       throw new AppError(
         403,
         'DEVICE_APPROVAL_PENDING',

@@ -14,6 +14,8 @@ import { createSecretBox } from './lib/crypto.js';
 import { backupStore } from './lib/backup-store.js';
 import { createEventBus } from './realtime/bus.js';
 import { attachRealtime } from './realtime/socket.js';
+import { startRelayAgent } from './modules/relay/agent.js';
+import { attachRelayHub } from './modules/relay/hub.js';
 import { enqueueKitchenTickets, startPrintWorker } from './printing/queue.js';
 import { startScheduleWorker } from './modules/workflow/schedule.js';
 import { autoPrintOrder } from './printing/auto.js';
@@ -222,6 +224,14 @@ async function main(): Promise<void> {
     config.APP_ORIGIN,
     config.ALLOW_SAME_HOST_ORIGIN,
   );
+  // Remote access through the central address (1.19.0): the centre holds the sockets,
+  // a restaurant server opens one only when both switches are on.
+  if (config.CONTROL_PLANE)
+    services.relayHub = attachRelayHub(server, services);
+  const stopRelay =
+    config.SELF_HOSTED && services.controlRuntime
+      ? startRelayAgent(services, app, (message) => logger.info(message))
+      : () => undefined;
   server.requestTimeout = 10000;
   server.headersTimeout = 10000;
   server.on('error', () => {
@@ -242,6 +252,8 @@ async function main(): Promise<void> {
     }, 10000);
     deadline.unref();
     void realtime.close();
+    stopRelay();
+    services.relayHub?.close();
     stopPrinting();
     stopSchedule();
     stopOffsite();

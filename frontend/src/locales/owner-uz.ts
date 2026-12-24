@@ -15,6 +15,7 @@ export const owner = {
     local: 'Mahalliy vositalar',
     events: 'Hodisalar',
     registry: 'Ro‘yxatdan o‘tganlar',
+    accounts: 'Akkauntlar',
   },
   registry: {
     eventsTitle: 'Yangi o‘rnatishlar va litsenziya hodisalari',

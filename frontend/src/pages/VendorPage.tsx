@@ -545,6 +545,7 @@ const CENTRAL_MENUS: [OwnerTab, string, string][] = [
   ['registry', t.owner.tabs.registry, '✚'],
   ['customers', t.owner.tabs.customers, '☺'],
   ['devices', t.owner.tabs.devices, '▣'],
+  ['accounts', t.owner.tabs.accounts, '👤'],
   ['releases', t.owner.tabs.releases, '⬆'],
   ['security', t.owner.tabs.security, '⚿'],
   ['audit', t.owner.tabs.audit, '☰'],
