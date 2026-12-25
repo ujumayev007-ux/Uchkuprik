@@ -1,5 +1,18 @@
-import { Router } from 'express';
+import type { Prisma } from '../../generated/prisma/client.js';
+import { Router, type Request } from 'express';
 import { z } from 'zod';
+import { toDocx } from '../reports/export/docx.js';
+import { toPdf } from '../reports/export/pdf.js';
+import { toXlsx } from '../reports/export/xlsx.js';
+import {
+  buildZSnapshot,
+  canSeeProfit,
+  ensureZReport,
+  nextZNumber,
+  viewSnapshot,
+  zReportDoc,
+  type ZSnapshot,
+} from './zreport.js';
 import type { Services } from '../../context.js';
 import type { Db, Tx } from '../../db.js';
 import {
@@ -20,7 +33,7 @@ import {
   type AuthContext,
 } from '../auth/session.js';
 import { resolveBranch } from '../branches/access.js';
-import { printShiftReport } from '../../printing/auto.js';
+import { printZReport } from '../../printing/auto.js';
 import { loadPrintRules, printPlan } from '../../printing/rules.js';
 
 const amount = z.number().int().min(0).max(1_000_000_000);
@@ -241,6 +254,8 @@ export function shiftsRouter(services: Services) {
       z.object({
         countedCash: amount,
         note: z.string().trim().max(500).nullable().optional(),
+        // The same key on a retried request (timeout): the first result, no second close.
+        idempotencyKey: z.string().trim().min(8).max(80).optional(),
       }),
       req.body,
     );
@@ -248,6 +263,7 @@ export function shiftsRouter(services: Services) {
       await tx.$queryRaw`SELECT id FROM cash_shifts WHERE id = ${id}::uuid FOR UPDATE`;
       const shift = await tx.cashShift.findFirst({
         where: { id, tenantId: auth.tenantId },
+        include: { zReport: { select: { id: true, number: true } } },
       });
       if (!shift) throw errors.notFound();
       await resolveBranch(tx, auth, shift.branchId);
@@ -257,8 +273,23 @@ export function shiftsRouter(services: Services) {
         !auth.permissions.has('finance.view')
       )
         throw errors.forbidden();
-      if (shift.status !== 'OPEN')
+      if (shift.status !== 'OPEN') {
+        // A retry of the very close that succeeded: the same answer, nothing new.
+        if (
+          input.idempotencyKey &&
+          shift.closeRequestKey === input.idempotencyKey &&
+          shift.closedById === auth.userId &&
+          shift.zReport
+        )
+          return {
+            expectedCash: shift.expectedCash ?? 0,
+            variance: shift.variance ?? 0,
+            reportId: shift.zReport.id,
+            number: shift.zReport.number,
+            replayed: true,
+          };
         throw new AppError(409, 'INVALID_TRANSITION', 'invalidTransition');
+      }
       const summary = await shiftSummary(tx, id);
       const variance = input.countedCash - summary.expectedCash;
       await tx.cashShift.update({
@@ -271,6 +302,20 @@ export function shiftsRouter(services: Services) {
           countedCash: input.countedCash,
           variance,
           closeNote: input.note ?? null,
+          closeRequestKey: input.idempotencyKey ?? null,
+        },
+      });
+      // The final Z-report: saved once, in the same transaction as the close.
+      const number = await nextZNumber(tx, shift.branchId);
+      const snapshot = await buildZSnapshot(tx, id, { number, now: now() });
+      const report = await tx.zReport.create({
+        data: {
+          tenantId: auth.tenantId,
+          branchId: shift.branchId,
+          shiftId: id,
+          number,
+          data: snapshot as unknown as Prisma.InputJsonValue,
+          createdById: auth.userId,
         },
       });
       await audit(tx, req, {
@@ -284,6 +329,8 @@ export function shiftsRouter(services: Services) {
           expectedCash: summary.expectedCash,
           countedCash: input.countedCash,
           variance,
+          zReportId: report.id,
+          zReportNumber: number,
         },
       });
       await notifyShiftClosed(tx, {
@@ -295,13 +342,424 @@ export function shiftsRouter(services: Services) {
         counted: input.countedCash,
         variance,
       });
-      return { expectedCash: summary.expectedCash, variance };
+      return {
+        expectedCash: summary.expectedCash,
+        variance,
+        reportId: report.id,
+        number,
+        replayed: false,
+      };
     });
-    // Smena hisoboti on the printer its rule names (nothing without such a rule).
-    await printShiftReport(services, id).catch(() =>
-      services.logger.warn('Shift report printing failed'),
+    // Z-report on the network printer of the «Smena hisoboti» rule, once. Without such a
+    // printer the screen prints it on the Kassa printer (or the browser) and reports back.
+    let networkPrint: 'QUEUED' | 'NONE' | 'FAILED' = 'NONE';
+    if (!result.replayed) {
+      try {
+        const job = await printZReport(services, result.reportId, {
+          seq: 0,
+          reprint: false,
+        });
+        if (job) {
+          networkPrint = 'QUEUED';
+          await recordPrint(req, auth, result.reportId, {
+            kind: 'CLOSE',
+            channel: 'NETWORK',
+            status: 'QUEUED',
+            printJobId: job.id,
+          });
+        }
+      } catch {
+        networkPrint = 'FAILED';
+        services.logger.warn('Z-report network printing failed');
+        await recordPrint(req, auth, result.reportId, {
+          kind: 'CLOSE',
+          channel: 'NETWORK',
+          status: 'FAILED',
+          error: 'Printer navbatiga qo‘yib bo‘lmadi',
+        }).catch(() => {});
+      }
+    }
+    res.json({ ...result, networkPrint });
+  });
+
+  /** One print attempt of a Z-report: its own row and an audit record. */
+  async function recordPrint(
+    req: Request,
+    auth: AuthContext,
+    reportId: string,
+    entry: {
+      kind: 'CLOSE' | 'REPRINT';
+      channel: 'TERMINAL' | 'NETWORK' | 'BROWSER';
+      status: 'OK' | 'FAILED' | 'QUEUED';
+      error?: string | null;
+      printJobId?: string | null;
+    },
+  ) {
+    await db.$transaction(async (tx) => {
+      const report = await tx.zReport.findFirstOrThrow({
+        where: { id: reportId, tenantId: auth.tenantId },
+        select: { id: true, branchId: true, shiftId: true, number: true },
+      });
+      await tx.zReportPrint.create({
+        data: {
+          tenantId: auth.tenantId,
+          reportId,
+          kind: entry.kind,
+          channel: entry.channel,
+          status: entry.status,
+          error: entry.error?.slice(0, 300) ?? null,
+          printJobId: entry.printJobId ?? null,
+          actorUserId: auth.userId,
+        },
+      });
+      await audit(tx, req, {
+        tenantId: auth.tenantId,
+        branchId: report.branchId,
+        actorUserId: auth.userId,
+        action:
+          entry.kind === 'CLOSE'
+            ? 'shift.zreport.print'
+            : 'shift.zreport.reprint',
+        outcome: entry.status === 'FAILED' ? 'FAILURE' : 'SUCCESS',
+        entityType: 'shift',
+        entityId: report.shiftId,
+        data: {
+          zReportId: report.id,
+          number: report.number,
+          channel: entry.channel,
+          status: entry.status,
+          ...(entry.error ? { error: entry.error.slice(0, 300) } : {}),
+        },
+      });
+    });
+  }
+
+  /** The cashier of that shift (with shifts.manage) or a report viewer of the branch. */
+  async function zAccess(auth: AuthContext, shiftId: string) {
+    const shift = await db.cashShift.findFirst({
+      where: { id: shiftId, tenantId: auth.tenantId },
+    });
+    if (!shift) throw errors.notFound();
+    await resolveBranch(db, auth, shift.branchId);
+    const own =
+      (shift.openedById === auth.userId || shift.closedById === auth.userId) &&
+      auth.permissions.has('shifts.manage');
+    if (!own && !auth.permissions.has('reports.view')) throw errors.forbidden();
+    if (shift.status !== 'CLOSED')
+      throw new AppError(409, 'SHIFT_NOT_CLOSED', 'shiftNotClosed');
+    return shift;
+  }
+
+  async function zView(auth: AuthContext, shiftId: string) {
+    const shift = await zAccess(auth, shiftId);
+    const report = await ensureZReport(db, shift.id, now());
+    const prints = await db.zReportPrint.findMany({
+      where: { reportId: report.id, tenantId: auth.tenantId },
+      orderBy: { createdAt: 'asc' },
+      take: 100,
+    });
+    const actors = await db.user.findMany({
+      where: {
+        tenantId: auth.tenantId,
+        id: {
+          in: prints.flatMap((row) =>
+            row.actorUserId ? [row.actorUserId] : [],
+          ),
+        },
+      },
+      select: { id: true, displayName: true },
+    });
+    return {
+      report,
+      snapshot: report.data as unknown as ZSnapshot,
+      prints: prints.map((row) => ({
+        id: row.id,
+        kind: row.kind,
+        channel: row.channel,
+        status: row.status,
+        error: row.error,
+        at: row.createdAt,
+        by:
+          actors.find((user) => user.id === row.actorUserId)?.displayName ??
+          null,
+      })),
+    };
+  }
+
+  // The saved Z-report of a closed shift (rebuilt once for shifts closed before 1.20).
+  router.get('/shifts/:id/z-report', requireAuth(), async (req, res) => {
+    const auth = getAuth(res);
+    const id = parse(z.uuid(), req.params.id);
+    const { report, snapshot, prints } = await zView(auth, id);
+    res.json({
+      id: report.id,
+      number: report.number,
+      shiftId: report.shiftId,
+      reconstructed: report.reconstructed,
+      createdAt: report.createdAt,
+      report: viewSnapshot(snapshot, auth),
+      prints,
+      printRule: printPlan(
+        await loadPrintRules(db, auth.tenantId),
+        'SHIFT_REPORT',
+      ),
+    });
+  });
+
+  const exportFormats = {
+    xlsx: {
+      mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      build: toXlsx,
+    },
+    docx: {
+      mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      build: toDocx,
+    },
+    pdf: { mime: 'application/pdf', build: toPdf },
+  } as const;
+
+  // Excel, Word or PDF of exactly the saved snapshot.
+  router.get('/shifts/:id/z-report/export', requireAuth(), async (req, res) => {
+    const auth = getAuth(res);
+    const id = parse(z.uuid(), req.params.id);
+    const { format } = parse(
+      z.object({ format: z.enum(['xlsx', 'docx', 'pdf']) }),
+      req.query,
     );
-    res.json(result);
+    const { report, snapshot } = await zView(auth, id);
+    const doc = zReportDoc(snapshot, {
+      showProfit: canSeeProfit(auth),
+      generatedAt: now(),
+    });
+    const kind = exportFormats[format];
+    const file = await kind.build(doc);
+    await audit(db, req, {
+      tenantId: auth.tenantId,
+      branchId: report.branchId,
+      actorUserId: auth.userId,
+      action: 'shift.zreport.export',
+      entityType: 'shift',
+      entityId: report.shiftId,
+      data: { zReportId: report.id, number: report.number, format },
+    });
+    const day = (snapshot.closedAt ?? snapshot.openedAt).slice(0, 10);
+    res
+      .status(200)
+      .set({
+        'Content-Type': kind.mime,
+        'Content-Disposition': `attachment; filename="z-hisobot-${report.number}-${day}.${format}"`,
+        'Cache-Control': 'no-store',
+      })
+      .send(file);
+  });
+
+  // «Qayta chop etish»: the network printer of the rule when there is one (else the
+  // screen prints on the Kassa printer and reports the result below).
+  router.post(
+    '/shifts/:id/z-report/reprint',
+    requireAuth(),
+    async (req, res) => {
+      const auth = getAuth(res);
+      const id = parse(z.uuid(), req.params.id);
+      const { report } = await zView(auth, id);
+      const seq =
+        (await db.zReportPrint.count({
+          where: { reportId: report.id, channel: 'NETWORK', kind: 'REPRINT' },
+        })) + 1;
+      let network: 'QUEUED' | 'NONE' = 'NONE';
+      const job = await printZReport(services, report.id, {
+        seq,
+        reprint: true,
+      });
+      if (job) {
+        network = 'QUEUED';
+        await recordPrint(req, auth, report.id, {
+          kind: 'REPRINT',
+          channel: 'NETWORK',
+          status: 'QUEUED',
+          printJobId: job.id,
+        });
+      }
+      res.json({ network });
+    },
+  );
+
+  // What the Kassa application (or the browser) did with the print: saved and audited.
+  router.post(
+    '/shifts/:id/z-report/prints',
+    requireAuth(),
+    async (req, res) => {
+      const auth = getAuth(res);
+      const id = parse(z.uuid(), req.params.id);
+      const input = parse(
+        z.object({
+          kind: z.enum(['CLOSE', 'REPRINT']),
+          channel: z.enum(['TERMINAL', 'BROWSER']),
+          ok: z.boolean(),
+          error: z.string().trim().max(300).nullable().optional(),
+        }),
+        req.body,
+      );
+      const { report } = await zView(auth, id);
+      await recordPrint(req, auth, report.id, {
+        kind: input.kind,
+        channel: input.channel,
+        status: input.ok ? 'OK' : 'FAILED',
+        error: input.ok ? null : (input.error ?? 'Chop etilmadi'),
+      });
+      res.status(201).json({ ok: true });
+    },
+  );
+
+  // Z-hisobotlar: closed shifts of the branch with their saved report, newest first.
+  router.get('/z-reports', requireAuth(), async (req, res) => {
+    const auth = getAuth(res);
+    if (
+      !auth.permissions.has('shifts.manage') &&
+      !auth.permissions.has('reports.view')
+    )
+      throw errors.forbidden();
+    const query = parse(
+      z.object({
+        branchId: z.uuid().optional(),
+        from: z
+          .string()
+          .regex(/^\d{4}-\d{2}-\d{2}$/)
+          .optional(),
+        to: z
+          .string()
+          .regex(/^\d{4}-\d{2}-\d{2}$/)
+          .optional(),
+        cashierId: z.uuid().optional(),
+        number: z.coerce.number().int().min(1).optional(),
+      }),
+      req.query,
+    );
+    const branch = await resolveBranch(db, auth, query.branchId);
+    // Day borders in the branch's timezone (dates as the restaurant sees them).
+    const offset = (date: string) => {
+      const probe = new Date(`${date}T12:00:00Z`);
+      const local = new Date(
+        probe.toLocaleString('en-US', { timeZone: branch.timezone }),
+      );
+      const utc = new Date(probe.toLocaleString('en-US', { timeZone: 'UTC' }));
+      return new Date(
+        new Date(`${date}T00:00:00Z`).getTime() -
+          (local.getTime() - utc.getTime()),
+      );
+    };
+    const from = query.from ? offset(query.from) : undefined;
+    const to = query.to
+      ? new Date(offset(query.to).getTime() + 86_400_000)
+      : undefined;
+    const reportsViewer = auth.permissions.has('reports.view');
+    const shifts = await db.cashShift.findMany({
+      where: {
+        tenantId: auth.tenantId,
+        branchId: branch.id,
+        status: 'CLOSED',
+        ...(from || to
+          ? {
+              closedAt: {
+                ...(from ? { gte: from } : {}),
+                ...(to ? { lt: to } : {}),
+              },
+            }
+          : {}),
+        ...(query.cashierId ? { openedById: query.cashierId } : {}),
+        ...(query.number ? { zReport: { number: query.number } } : {}),
+        ...(reportsViewer
+          ? {}
+          : { OR: [{ openedById: auth.userId }, { closedById: auth.userId }] }),
+      },
+      include: {
+        zReport: {
+          select: {
+            id: true,
+            number: true,
+            reconstructed: true,
+            createdAt: true,
+            prints: {
+              orderBy: { createdAt: 'desc' },
+              take: 1,
+              select: { status: true, channel: true, createdAt: true },
+            },
+          },
+        },
+      },
+      orderBy: { closedAt: 'desc' },
+      take: 200,
+    });
+    const users = await db.user.findMany({
+      where: {
+        tenantId: auth.tenantId,
+        id: {
+          in: [
+            ...new Set(
+              shifts.flatMap((shift) =>
+                [shift.openedById, shift.closedById].filter(
+                  (value): value is string => !!value,
+                ),
+              ),
+            ),
+          ],
+        },
+      },
+      select: { id: true, displayName: true },
+    });
+    const names = new Map(users.map((user) => [user.id, user.displayName]));
+    const totals = await db.payment.groupBy({
+      by: ['shiftId'],
+      where: { shiftId: { in: shifts.map((shift) => shift.id) } },
+      _sum: { amount: true },
+      _count: true,
+    });
+    res.json({
+      branch: { id: branch.id, name: branch.name },
+      reports: shifts.map((shift) => {
+        const paid = totals.find((row) => row.shiftId === shift.id);
+        const last = shift.zReport?.prints[0] ?? null;
+        return {
+          shiftId: shift.id,
+          reportId: shift.zReport?.id ?? null,
+          number: shift.zReport?.number ?? null,
+          reconstructed: shift.zReport?.reconstructed ?? false,
+          openedAt: shift.openedAt,
+          closedAt: shift.closedAt,
+          openedBy: names.get(shift.openedById) ?? null,
+          closedBy: shift.closedById
+            ? (names.get(shift.closedById) ?? null)
+            : null,
+          totalPayments: paid?._sum.amount ?? 0,
+          payments: paid?._count ?? 0,
+          countedCash: shift.countedCash,
+          variance: shift.variance,
+          lastPrint: last
+            ? { status: last.status, channel: last.channel, at: last.createdAt }
+            : null,
+        };
+      }),
+      cashiers: reportsViewer
+        ? (
+            await db.user.findMany({
+              where: {
+                tenantId: auth.tenantId,
+                id: {
+                  in: (
+                    await db.cashShift.findMany({
+                      where: { tenantId: auth.tenantId, branchId: branch.id },
+                      distinct: ['openedById'],
+                      select: { openedById: true },
+                    })
+                  ).map((row) => row.openedById),
+                },
+              },
+              select: { id: true, displayName: true },
+              orderBy: { displayName: 'asc' },
+            })
+          ).map((user) => ({ id: user.id, name: user.displayName }))
+        : [],
+    });
   });
 
   router.get('/shifts', requireAuth(), async (req, res) => {

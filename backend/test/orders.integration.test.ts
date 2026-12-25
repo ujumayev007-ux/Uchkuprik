@@ -182,7 +182,11 @@ describe('POS order and cash payment flow', () => {
       `/shifts/${current.body.shift.shift.id}/close`,
       { countedCash: 224000 },
     ).expect(200);
-    expect(closed.body).toEqual({ expectedCash: 225000, variance: -1000 });
+    expect(closed.body).toMatchObject({
+      expectedCash: 225000,
+      variance: -1000,
+      number: 1,
+    });
     const report = await s.cashier
       .get(`/api/shifts/${current.body.shift.shift.id}/report`)
       .expect(200);

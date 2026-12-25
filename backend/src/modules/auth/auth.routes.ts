@@ -310,11 +310,15 @@ export function authRouter(services: Services) {
           'loginDeviceBlocked',
           request,
         );
+      // The waiting screen keeps this one-time token instead of the password: after
+      // the Owner's approval it finishes the sign-in once (never logged or audited).
       throw new AppError(
         403,
         'DEVICE_APPROVAL_PENDING',
         'loginDevicePending',
-        request,
+        outcome.gate.status === 'pending'
+          ? { ...request, completionToken: outcome.gate.completionToken }
+          : request,
       );
     }
     const { token, maxAgeMs } = outcome.created!;

@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
 import { PRESETS } from '../src/modules/workflow/engine.js';
 import { storeWorkflow } from '../src/modules/workflow/restaurant.js';
-import { autoPrintOrder, printShiftReport } from '../src/printing/auto.js';
+import { autoPrintOrder, printZReport } from '../src/printing/auto.js';
 import { enqueueKitchenTickets } from '../src/printing/queue.js';
 import { RECEIPT_TYPES } from '../src/printing/rules.js';
 import { createTenant, createTestContext, login, ORIGIN } from './helpers.js';
@@ -328,13 +328,25 @@ describe('receipts the server prints by itself', () => {
     await post(s.owner, `/shifts/${shift.id}/close`, {
       countedCash: order.total - 5_000,
     }).expect(200);
+    const zReport = await ctx.db.zReport.findFirstOrThrow({
+      where: { shiftId: shift.id },
+    });
     const reports = await ctx.db.printJob.findMany({
-      where: { tenantId: s.tenantId, purpose: `SHIFT:${shift.id}` },
+      where: { tenantId: s.tenantId, purpose: `ZREPORT:${zReport.id}:0` },
     });
     expect(reports).toHaveLength(1);
     expect(text(reports[0]!.payload)).toContain('Z-HISOBOT');
-    // Once only.
-    expect(await printShiftReport(ctx.services, shift.id)).toBeNull();
+    // Once only: the closing print is the same job when asked again.
+    const zAgain = await printZReport(ctx.services, zReport.id, {
+      seq: 0,
+      reprint: false,
+    });
+    expect(zAgain?.id).toBe(reports[0]!.id);
+    expect(
+      await ctx.db.printJob.count({
+        where: { tenantId: s.tenantId, purpose: { startsWith: 'ZREPORT:' } },
+      }),
+    ).toBe(1);
 
     const other = await createTenant(ctx);
     const foreign = await ctx.db.printer.create({

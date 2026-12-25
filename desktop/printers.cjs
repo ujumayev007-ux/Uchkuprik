@@ -174,7 +174,14 @@ module.exports = function registerPrinters({
    * and prints it silently on the chosen Windows printer when `decide` says so.
    * `fitHeight`: the paper is cut right after the content (no metres of blank roll).
    */
-  async function printServerPage(role, config, pageUrl, selector, decide, fitHeight) {
+  async function printServerPage(
+    role,
+    config,
+    pageUrl,
+    selector,
+    decide,
+    fitHeight,
+  ) {
     const label = ROLES[role].label;
     await ensurePrinterReady(config, label);
     const printWin = new BrowserWindow({
@@ -289,7 +296,8 @@ module.exports = function registerPrinters({
     const now = new Date().toISOString();
     const waiting = queue.jobs.find(
       (job) =>
-        job.key === key && (job.status === 'PENDING' || job.status === 'FAILED'),
+        job.key === key &&
+        (job.status === 'PENDING' || job.status === 'FAILED'),
     );
     if (waiting) {
       Object.assign(waiting, {
@@ -454,7 +462,9 @@ module.exports = function registerPrinters({
           ),
         );
     });
-    chain = chain.catch((error) => log(`print queue: ${error?.message ?? error}`));
+    chain = chain.catch((error) =>
+      log(`print queue: ${error?.message ?? error}`),
+    );
     return chain;
   }
   function waitFor(jobId) {
@@ -523,7 +533,11 @@ module.exports = function registerPrinters({
   ipcMain.handle('printer:print', async (event, target) => {
     guard(event);
     const pagePath = String(target || '');
-    if (!/^\/(chek\/[0-9a-f-]{36}|chek-sinov)$/.test(pagePath))
+    if (
+      !/^\/(chek\/[0-9a-f-]{36}|chek-sinov|z-hisobot\/[0-9a-f-]{36})$/.test(
+        pagePath,
+      )
+    )
       throw new Error('Noto‘g‘ri sahifa');
     // A second press while the same receipt is still printing is not a second receipt.
     const busy = readQueue().jobs.find(
@@ -609,7 +623,8 @@ module.exports = function registerPrinters({
   /** Each role's printer as Windows sees it now: found, offline, connection. */
   ipcMain.handle('printer:status', async (event) => {
     guard(event);
-    const printers = process.platform === 'win32' ? await windowsPrinters() : null;
+    const printers =
+      process.platform === 'win32' ? await windowsPrinters() : null;
     const queue = readQueue().jobs;
     return Object.keys(ROLES).map((role) => {
       const config = configOf(role);

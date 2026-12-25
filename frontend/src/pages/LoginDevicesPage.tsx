@@ -15,6 +15,7 @@ import {
   useConfirm,
   useToast,
 } from '../components/ui';
+import { useMe } from '../auth/session';
 import { t } from '../i18n';
 import { api, errorMessage, patch, post } from '../lib/api';
 import { formatDateTime } from '../lib/format';
@@ -100,6 +101,7 @@ export function ttlText(minutes: number) {
 
 /** Sign-ins from new computers and phones: Admin first, then the Owner when required. */
 export function LoginDevicesPage() {
+  const { data: me } = useMe();
   const client = useQueryClient();
   const toast = useToast();
   const { confirm, element: confirmElement } = useConfirm();
@@ -261,6 +263,9 @@ export function LoginDevicesPage() {
       <td data-label={text.device}>
         <span aria-hidden="true">{kindIcon(device.kind)} </span>
         {device.name}
+        <small className="muted block">
+          {text.kinds[device.kind] ?? device.kind}
+        </small>
         {device.id === data.currentDeviceId && (
           <>
             {' '}
@@ -284,7 +289,12 @@ export function LoginDevicesPage() {
           </small>
         )}
       </td>
-      <td data-label={text.ip}>{device.lastIp ?? '—'}</td>
+      <td data-label={text.ip}>
+        {device.lastIp ?? '—'}
+        <small className="muted block">
+          {device.remote ? text.networkRemote : text.networkLocal}
+        </small>
+      </td>
       <td data-label={t.common.status}>
         <Badge tone={tone(device.status)}>
           {device.status === 'PENDING' && device.stage
@@ -499,7 +509,14 @@ export function LoginDevicesPage() {
 
   return (
     <div className="page stack">
-      <PageHeader title={text.title} subtitle={text.subtitle} />
+      <PageHeader
+        title={text.title}
+        subtitle={
+          me
+            ? `${text.restaurant}: ${me.tenant.name} · ${text.subtitle}`
+            : text.subtitle
+        }
+      />
       {!isOwner && <p className="muted">{text.adminView}</p>}
       <p className="muted">{text.roleNote}</p>
       <FormError error={error} />

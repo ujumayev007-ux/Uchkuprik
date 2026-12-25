@@ -14,7 +14,9 @@ import {
   useToast,
 } from '../components/ui';
 import { t } from '../i18n';
-import { api, post } from '../lib/api';
+import { Link } from 'react-router';
+import { api, ApiError, post } from '../lib/api';
+import { closeKey, printZReport } from '../lib/zreport';
 import { formatDateTime, formatMoney } from '../lib/format';
 import { useCurrentShift, type ShiftSummary } from '../lib/orders';
 
@@ -232,18 +234,50 @@ export function ShiftPage() {
               onClick={() => {
                 const id = shift.data!.shift.id;
                 void run(
-                  () =>
-                    post(`/shifts/${id}/close`, {
-                      countedCash: counted ?? 0,
-                      note: note.trim() || null,
-                    }),
-                  () => {
-                    toast(t.shift.closed);
+                  async () => {
+                    try {
+                      return await post<{
+                        number: number;
+                        networkPrint: 'QUEUED' | 'NONE' | 'FAILED';
+                      }>(`/shifts/${id}/close`, {
+                        countedCash: counted ?? 0,
+                        note: note.trim() || null,
+                        // The same key when the cashier presses again after a timeout.
+                        idempotencyKey: closeKey(id),
+                      });
+                    } catch (caught) {
+                      if (!(caught instanceof ApiError) || caught.status >= 500)
+                        throw new Error(t.zreport.retryClose);
+                      throw caught;
+                    }
+                  },
+                  (value) => {
+                    const closed = value as {
+                      number: number;
+                      networkPrint: 'QUEUED' | 'NONE' | 'FAILED';
+                    };
+                    try {
+                      sessionStorage.removeItem(`ff-close-${id}`);
+                    } catch {
+                      /* Only a convenience for retries. */
+                    }
+                    toast(
+                      t.zreport.closedSaved.replace(
+                        '{number}',
+                        String(closed.number),
+                      ),
+                    );
                     setCounted(null);
-                    window.open(
-                      `/z-hisobot/${id}`,
-                      '_blank',
-                      'noopener,width=420,height=760',
+                    void printZReport(id, 'CLOSE', toast, {
+                      network: closed.networkPrint,
+                    }).catch((error: unknown) =>
+                      toast(
+                        t.zreport.failed.replace(
+                          '{reason}',
+                          error instanceof Error ? error.message : '',
+                        ),
+                        'error',
+                      ),
                     );
                   },
                 );
@@ -291,18 +325,30 @@ export function ShiftPage() {
                   <td className="right">
                     {row.status === 'CLOSED' &&
                       (can(me, 'reports.view') || can(me, 'shifts.manage')) && (
-                        <button
-                          className="text-link"
-                          onClick={() =>
-                            window.open(
-                              `/z-hisobot/${row.id}`,
-                              '_blank',
-                              'noopener,width=420,height=760',
-                            )
-                          }
-                        >
-                          {t.shift.zReport}
-                        </button>
+                        <>
+                          <button
+                            className="text-link"
+                            onClick={() =>
+                              void printZReport(row.id, 'REPRINT', toast).catch(
+                                (error: unknown) =>
+                                  toast(
+                                    t.zreport.failed.replace(
+                                      '{reason}',
+                                      error instanceof Error
+                                        ? error.message
+                                        : '',
+                                    ),
+                                    'error',
+                                  ),
+                              )
+                            }
+                          >
+                            {t.zreport.reprint}
+                          </button>{' '}
+                          <Link className="text-link" to="/z-hisobotlar">
+                            {t.zreport.nav}
+                          </Link>
+                        </>
                       )}
                   </td>
                 </tr>

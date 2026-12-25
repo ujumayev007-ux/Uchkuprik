@@ -1,0 +1,95 @@
+FastFood 1.20.0 — Z-hisobot, Admin balansi, masofaviy kirishda Owner tasdig‘i
+==============================================================================
+
+1. SMENA YOPILGANDA TO‘LIQ Z-HISOBOT
+------------------------------------
+* Kassir «Smenani yopish» ni bosganda Z-hisobot o‘sha zahoti saqlanadi va o‘zgarmaydi
+  (bazada o‘zgartirish va o‘chirish taqiqlangan). Har bir filialda Z-hisobot raqami
+  ketma-ket: № 1, № 2, № 3 ...
+* Hisobotda: restoran va filial, smena raqami va ID, ochilgan/yopilgan vaqt, kassir va
+  smenada ishlagan xodimlar, boshlang‘ich naqd, kutilgan / sanalgan naqd va farq,
+  jami savdo, yakunlangan buyurtmalar soni, to‘lov turlari bo‘yicha summalar,
+  qaytarishlar (sabablari bilan), chegirmalar, bekor qilingan buyurtmalar va taomlar,
+  smena vaqtidagi xarajatlar va bozorlik, yalpi foyda va sof natija (Moliya bo‘limi
+  qoidalari bilan), sotilgan taomlar (soni va summasi), ombor harakatlari, kassa
+  kirim/chiqimlari, smena izohi va audit hodisalari.
+* Hech narsa ikki marta hisoblanmaydi:
+  - savdo, chegirma va taomlar — oxirgi to‘lovi shu smenada olingan yakunlangan
+    buyurtmalar;
+  - bozorlik ro‘yxatda ko‘rinadi, lekin sof natijadan qayta ayirilmaydi (u tannarx orqali
+    hisobga olinadi);
+  - kassadan to‘langan xarajatlar kutilgan naqdga bir marta kiradi.
+* Tizim yozmagan qiymat (masalan, kassa sanalmagan) «Ma’lumot yo‘q» deb ko‘rsatiladi,
+  0 deb emas.
+* Tannarx va foyda faqat moliya ruxsati bor xodimlarga ko‘rinadi (kassirga emas).
+
+CHOP ETISH VA QAYTA CHOP ETISH
+* Smena yopilganda Z-hisobot avtomatik chop etiladi:
+  - «Smena hisoboti» qoidasida tarmoq printeri tanlangan bo‘lsa — server o‘zi chop etadi;
+  - aks holda Kassa kompyuterining chek printerida (FastFood Server / Terminal 1.20.0);
+  - eski ilova yoki brauzerda — chop etish oynasi ochiladi.
+* Printer ishlamasa: hisobot baribir saqlanadi, o‘zbekcha xato chiqadi, keyin
+  «Z-hisobotlar» bo‘limida yoki «Smena» tarixida «Qayta chop etish» bosiladi.
+* Kim chop etgani, qachon va natijasi (chop etildi / xato / navbatda) saqlanadi va audit
+  jurnaliga yoziladi.
+* Internet uzilib qayta bosilsa, smena ikkinchi marta yopilmaydi va ikkinchi hisobot
+  yaratilmaydi — birinchi natija qaytadi.
+
+Z-HISOBOTLAR BO‘LIMI
+* Yangi menyu: «Z-hisobotlar». Sana, kassir va raqam bo‘yicha qidirish.
+* Har bir hisobotni ochish, qayta chop etish va Excel, PDF, Word formatida yuklab olish
+  mumkin. Fayllar saqlangan nusxaning aynan o‘zi (keyin o‘zgargan ma’lumot ta’sir
+  qilmaydi), sarlavhalar o‘zbekcha, summalar so‘mda.
+* Kassir faqat o‘z smenalarini ko‘radi; hisobot ko‘rish ruxsati borlar — filialning
+  barcha smenalarini.
+* 1.20.0 dan oldin yopilgan smenalar: birinchi ochilganda hisobot saqlangan
+  yozuvlardan bir marta tiklanadi va «qayta tiklangan» deb belgilanadi.
+
+2. ADMIN PANELIDA BALANS
+------------------------
+* «Boshqaruv paneli» ning eng pastida alohida «Hisob balansi» bo‘limi:
+  joriy balans (so‘m), oylik tarif, keyingi yechim sanasi, oxirgi sinxronlash vaqti,
+  «Yangilash» tugmasi, oxirgi 3 ta amal va «Balans tarixi» havolasi.
+* Owner to‘ldirgan yoki tuzatgan balans markaz bilan keyingi aloqada (har daqiqada
+  yoki «Yangilash» bilan) keladi; eski ma’lumot yangisini hech qachon bosib ketmaydi.
+* Faqat Owner va moliya/sozlamalar ruxsati bor xodimlar ko‘radi; kassir va ofitsiant
+  ko‘rmaydi. Har restoran faqat o‘z balansini ko‘radi.
+
+3. MASOFAVIY KIRISHDA RESTORAN EGASINING TASDIG‘I
+-------------------------------------------------
+* fastfood.azum.uz orqali boshqa restoranga (Terminal, Server oynasi yoki brauzerdan)
+  kirmoqchi bo‘lgan har bir yangi qurilma o‘sha restoran egasining (Owner) tasdig‘ini
+  kutadi — Admin bosqichisiz, to‘g‘ridan-to‘g‘ri Owner’ga.
+* Kutayotgan ekranda: «Restoran egasining tasdig‘i kutilmoqda». Parol shu zahoti
+  xotiradan o‘chiriladi; tasdiqdan keyin kirish bir martalik xavfsiz kalit bilan o‘zi
+  davom etadi (parol qayta yuborilmaydi).
+* Owner «Kirish qurilmalari» sahifasida ko‘radi: restoran, xodim, qurilma nomi va
+  turi, so‘rov vaqti, IP manzil (internet yoki restoran tarmog‘i), so‘rov muddati.
+  Tasdiqlaydi yoki rad etadi (sabab yozish mumkin), keyinroq bekor qiladi — bu
+  qurilmaning barcha sessiyalari tugaydi.
+* Tasdiq faqat shu restoran, shu xodim, shu qurilma va shu so‘rov uchun amal qiladi;
+  bir marta ishlatiladi. Rad etilgan, muddati o‘tgan, bekor qilingan yoki qayta
+  ishlatilgan so‘rov hech qachon kiritmaydi.
+* Restoran tarmog‘ida tasdiqlangan qurilma internet orqali kirsa, yana tasdiq so‘raladi.
+* Restoran ichidagi (LAN) ish internetga bog‘liq emas: masofaviy kirishdagi xato kassa,
+  oshxona va ofitsiant ishini to‘xtatmaydi.
+* Parol, kalit va sessiya maxfiy qiymatlari xabarnomalar, jurnallar va eksportlarga
+  yozilmaydi.
+
+YANGILASH TARTIBI
+-----------------
+1. Savdo tugagach (ochiq buyurtma va ochiq smena qolmaganda) yangilang. Ochiq smena
+   bo‘lsa, avval uni yoping.
+2. Avval FastFood Server (Kassa kompyuteri) — FastFood-Server-Setup-1.20.0.exe.
+   O‘rnatuvchi yangilashdan oldin ma’lumotlar zaxirasini o‘zi oladi.
+3. Keyin har bir Terminal — FastFood-Terminal-Setup-1.20.0.exe.
+4. Oxirida telefon/planshetlar — FastFood-Ofitsiant-1.20.0.apk.
+5. Fayllar xeshini SHA256SUMS.txt bilan solishtiring (PowerShell: Get-FileHash fayl.exe).
+
+Ma’lumotlar bazasi o‘zgarishi faqat qo‘shimcha: ikkita yangi jadval (Z-hisobotlar va
+ularning chop etish tarixi) va ikkita yangi ustun. Mavjud mijozlar, buyurtmalar,
+smenalar va sozlamalar o‘zgartirilmaydi.
+
+Orqaga qaytish: 1.19.1 o‘rnatuvchisini qayta o‘rnatish va kerak bo‘lsa yangilashdan
+oldingi zaxirani tiklash (tiklash-yangilashdan-oldin.ps1). Eslatma: 1.20.0 da yopilgan
+smenalarning Z-hisobotlari 1.19.1 da ko‘rinmaydi (ular bazada saqlanib qoladi).

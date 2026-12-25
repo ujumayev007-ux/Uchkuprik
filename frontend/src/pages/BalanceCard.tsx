@@ -71,7 +71,15 @@ const tone = (state: string) =>
  * The restaurant's balance kept by the Owner (central server). The server stores the
  * centre's signed answer every minute; this card refreshes by itself and on «Yangilash».
  */
-export function BalanceCard({ compact = false }: { compact?: boolean }) {
+export function BalanceCard({
+  compact = false,
+  placement = 'page',
+}: {
+  compact?: boolean;
+  // dashboard: bottom section of the Admin panel (last operations + link to history).
+  placement?: 'page' | 'dashboard';
+}) {
+  const dashboard = placement === 'dashboard';
   const { data: me } = useMe();
   const text = t.balance;
   const toast = useToast();
@@ -101,7 +109,7 @@ export function BalanceCard({ compact = false }: { compact?: boolean }) {
     );
   const data = query.data!;
   // Self-hosted servers only: a cloud (SaaS) tenant has no Owner balance.
-  if (!data.linked && compact) return null;
+  if (!data.linked && compact && !dashboard) return null;
   const billing = data.billing;
 
   const refresh = async () => {
@@ -134,7 +142,10 @@ export function BalanceCard({ compact = false }: { compact?: boolean }) {
   );
 
   return (
-    <section className="card stack">
+    <section
+      className={`card stack${dashboard ? ' balance-section' : ''}`}
+      aria-label={text.title}
+    >
       <div className="toolbar">
         <h2>{text.title}</h2>
         {billing && (
@@ -181,13 +192,34 @@ export function BalanceCard({ compact = false }: { compact?: boolean }) {
             {busy ? text.refreshing : text.refresh}
           </Button>
         )}
-        {compact && billing && (
+        {(compact || dashboard) && billing && (
           <Link to="/obuna" className="quick-link">
-            {text.open}
+            {dashboard ? text.allHistory : text.open}
           </Link>
         )}
       </div>
-      {!compact && billing && (
+      {dashboard && billing && (
+        <div className="stack-xs">
+          <h3>{text.recent}</h3>
+          {billing.entries.length === 0 ? (
+            <p className="muted">{text.noHistory}</p>
+          ) : (
+            <ul className="balance-recent">
+              {billing.entries.slice(0, 3).map((entry) => (
+                <li key={entry.txId}>
+                  <span>{formatDateTime(entry.at)}</span>
+                  <span>{text.kind[entry.kind] ?? entry.kind}</span>
+                  <strong>
+                    {entry.amount > 0 ? '+' : ''}
+                    {formatMoney(entry.amount)}
+                  </strong>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+      {!compact && !dashboard && billing && (
         <>
           <h3>{text.history}</h3>
           {billing.entries.length === 0 ? (

@@ -337,6 +337,10 @@ model LoginDevice {
   decisionReason    String?
   // Note the Owner keeps about this device.
   ownerNote         String?
+  // One-time completion of a waiting sign-in (1.20.0): the waiting screen keeps a
+  // random token (hash here) instead of the password; used once, never again.
+  completionHash    String?
+  completedAt       DateTime?
   lastUsedAt   DateTime?
   revokedAt    DateTime?
   createdAt    DateTime          @default(now())
@@ -701,11 +705,14 @@ model CashShift {
   countedCash  Int?
   variance     Int?
   closeNote    String?
+  // Key of the close request (1.20.0): a retried close returns the same result.
+  closeRequestKey String?
 
   branch        Branch         @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: Restrict)
   cashMovements CashMovement[]
   payments      Payment[]
   refunds       Refund[]
+  zReport       ZReport?
 
   @@unique([tenantId, id])
   @@index([tenantId, branchId, openedAt])
@@ -3869,4 +3876,54 @@ model ReplicationParked {
 
   @@index([tenantId, id])
   @@map("replication_parked")
+}
+
+/// Z-report (1.20.0): the final, immutable snapshot of a closed shift. Written once in
+/// the closing transaction (a database trigger refuses UPDATE and DELETE); printing
+/// results are separate rows in z_report_prints.
+model ZReport {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  tenantId    String   @db.Uuid
+  branchId    String   @db.Uuid
+  shiftId     String   @db.Uuid
+  // Running number of the branch's Z-reports (1, 2, 3 ...).
+  number      Int
+  // Snapshot format version (1).
+  version     Int      @default(1)
+  data        Json
+  // Shifts closed before 1.20.0: snapshot rebuilt later from the stored records.
+  reconstructed Boolean @default(false)
+  createdById String?  @db.Uuid
+  createdAt   DateTime @default(now())
+
+  shift  CashShift      @relation(fields: [tenantId, shiftId], references: [tenantId, id], onDelete: Restrict)
+  prints ZReportPrint[]
+
+  @@unique([tenantId, shiftId])
+  @@unique([tenantId, id])
+  @@unique([branchId, number])
+  @@index([tenantId, branchId, createdAt])
+  @@map("z_reports")
+}
+
+/// Every print attempt of a Z-report (closing print and reprints), append-only.
+model ZReportPrint {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  tenantId    String   @db.Uuid
+  reportId    String   @db.Uuid
+  // CLOSE (printed when the shift closed) or REPRINT.
+  kind        String
+  // TERMINAL (Kassa application printer), NETWORK (server print queue) or BROWSER.
+  channel     String
+  // OK, FAILED or QUEUED (network queue: the printer reports later).
+  status      String
+  error       String?
+  printJobId  String?  @db.Uuid
+  actorUserId String?  @db.Uuid
+  createdAt   DateTime @default(now())
+
+  report ZReport @relation(fields: [tenantId, reportId], references: [tenantId, id], onDelete: Restrict)
+
+  @@index([reportId, createdAt])
+  @@map("z_report_prints")
 }

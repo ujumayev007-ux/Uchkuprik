@@ -22,74 +22,6 @@ const METHOD: Record<string, string> = {
 };
 const label = (method: string) => METHOD[method] ?? method;
 
-export function shiftReportSlip(input: {
-  paperWidth: number;
-  business: string;
-  branch: string;
-  timezone: string;
-  openedAt: Date;
-  closedAt: Date | null;
-  openedBy: string | null;
-  closedBy: string | null;
-  openingCash: number;
-  payments: { method: string; amount: number; count: number }[];
-  refunds: { method: string; amount: number; count: number }[];
-  movements: { amount: number; reason: string }[];
-  ordersPaid: number;
-  totalPayments: number;
-  totalRefunds: number;
-  expectedCash: number;
-  countedCash: number | null;
-  variance: number | null;
-}) {
-  const esc = new EscPos(columnsOf(input.paperWidth));
-  esc
-    .align('center')
-    .bold(true)
-    .line(input.business)
-    .bold(false)
-    .line(input.branch);
-  esc.bold(true).size(2, 2).line('Z-HISOBOT').size(1, 1).bold(false);
-  esc.align('left').rule();
-  esc.line(`Ochildi: ${localDateTime(input.openedAt, input.timezone)}`);
-  if (input.openedBy) esc.line(`  ${input.openedBy}`);
-  if (input.closedAt) {
-    esc.line(`Yopildi: ${localDateTime(input.closedAt, input.timezone)}`);
-    if (input.closedBy) esc.line(`  ${input.closedBy}`);
-  }
-  esc.rule();
-  esc.pair('Boshlang‘ich naqd', money(input.openingCash));
-  esc.bold(true).line('To‘lovlar').bold(false);
-  for (const row of input.payments)
-    esc.pair(`${label(row.method)} (${row.count})`, money(row.amount));
-  esc.pair('Jami to‘lovlar', money(input.totalPayments));
-  if (input.refunds.length) {
-    esc.bold(true).line('Qaytarishlar').bold(false);
-    for (const row of input.refunds)
-      esc.pair(`${label(row.method)} (${row.count})`, money(row.amount));
-    esc.pair('Jami qaytarish', money(input.totalRefunds));
-  }
-  if (input.movements.length) {
-    esc.bold(true).line('Kirim / chiqim').bold(false);
-    for (const row of input.movements)
-      esc.pair(
-        row.reason.slice(0, 28),
-        `${row.amount < 0 ? '-' : '+'}${money(Math.abs(row.amount))}`,
-      );
-  }
-  esc.rule();
-  esc.pair('Buyurtmalar', String(input.ordersPaid));
-  esc.bold(true).pair('Kutilgan naqd', money(input.expectedCash)).bold(false);
-  if (input.countedCash !== null)
-    esc.pair('Sanalgan naqd', money(input.countedCash));
-  if (input.variance !== null)
-    esc.pair(
-      'Farq',
-      `${input.variance < 0 ? '-' : ''}${money(Math.abs(input.variance))}`,
-    );
-  return esc.feed(4).cut().build();
-}
-
 export function refundSlip(input: {
   paperWidth: number;
   business: string;
@@ -169,3 +101,122 @@ export function deliverySlip(input: {
   esc.feed(2).line('Qabul qildi: ______________');
   return esc.feed(4).cut().build();
 }
+
+/**
+ * Z-report on a network receipt printer (1.20.0): the saved snapshot of the shift.
+ * Cost and profit are printed only when `showProfit` (finance permission).
+ */
+export function zReportSlip(input: {
+  paperWidth: number;
+  snapshot: ZSlipSnapshot;
+  showProfit: boolean;
+  reprint: boolean;
+}) {
+  const s = input.snapshot;
+  const tz = s.branch.timezone;
+  const esc = new EscPos(columnsOf(input.paperWidth));
+  const na = 'Ma’lumot yo‘q';
+  const signed = (value: number) =>
+    `${value < 0 ? '-' : ''}${money(Math.abs(value))}`;
+  esc
+    .align('center')
+    .bold(true)
+    .line(s.business.name)
+    .bold(false)
+    .line(s.branch.name);
+  esc.bold(true).size(2, 2).line('Z-HISOBOT').size(1, 1).bold(false);
+  esc.line(`No ${s.number}${input.reprint ? ' (NUSXA)' : ''}`);
+  esc.align('left').rule();
+  esc.line(`Smena: ${s.shiftId.slice(0, 8)}`);
+  esc.line(`Ochildi: ${localDateTime(new Date(s.openedAt), tz)}`);
+  if (s.openedBy) esc.line(`  ${s.openedBy}`);
+  if (s.closedAt)
+    esc.line(`Yopildi: ${localDateTime(new Date(s.closedAt), tz)}`);
+  if (s.closedBy) esc.line(`  ${s.closedBy}`);
+  esc.rule().bold(true).line('Savdo').bold(false);
+  esc.pair('Buyurtmalar', String(s.sales.orders));
+  esc.pair('Jami savdo', money(s.sales.revenue));
+  esc.pair('Chegirmalar', money(s.sales.discounts));
+  if (s.sales.serviceCharges)
+    esc.pair('Xizmat haqi', money(s.sales.serviceCharges));
+  esc.pair(
+    'Bekor qilingan',
+    `${s.cancellations.orders} / ${money(s.cancellations.ordersAmount)}`,
+  );
+  esc.bold(true).line('To‘lovlar').bold(false);
+  for (const row of s.payments)
+    esc.pair(`${label(row.method)} (${row.count})`, money(row.amount));
+  esc.pair('Jami to‘lovlar', money(s.totalPayments));
+  if (s.refunds.length) {
+    esc.bold(true).line('Qaytarishlar').bold(false);
+    for (const row of s.refunds)
+      esc.pair(`${label(row.method)} (${row.count})`, money(row.amount));
+    esc.pair('Jami qaytarish', money(s.totalRefunds));
+  }
+  if (s.expenses.rows.length) {
+    esc.bold(true).line('Xarajat / bozorlik').bold(false);
+    esc.pair('Bozorlik', money(s.expenses.market));
+    esc.pair('Boshqa xarajat', money(s.expenses.operating));
+  }
+  if (input.showProfit && s.profit) {
+    esc.bold(true).line('Foyda').bold(false);
+    esc.pair('Tannarx', money(s.profit.costOfGoods));
+    esc.pair('Yalpi foyda', signed(s.profit.grossProfit));
+    esc.pair('Sof natija', signed(s.profit.netResult));
+  }
+  esc.rule().bold(true).line('Kassa').bold(false);
+  esc.pair('Boshlang‘ich naqd', money(s.cash.opening));
+  esc.pair('Kirim', money(s.cash.movementsIn));
+  esc.pair('Chiqim', signed(s.cash.movementsOut));
+  esc.bold(true).pair('Kutilgan naqd', money(s.cash.expected)).bold(false);
+  esc.pair(
+    'Sanalgan naqd',
+    s.cash.counted === null ? na : money(s.cash.counted),
+  );
+  esc.pair('Farq', s.cash.variance === null ? na : signed(s.cash.variance));
+  if (s.products.length) {
+    esc.rule().bold(true).line('Sotilgan taomlar').bold(false);
+    for (const row of s.products.slice(0, 60))
+      esc.pair(`${row.quantity} x ${row.name}`.slice(0, 30), money(row.total));
+  }
+  if (s.closeNote) esc.rule().line(`Izoh: ${s.closeNote}`);
+  return esc.feed(4).cut().build();
+}
+
+export type ZSlipSnapshot = {
+  number: number;
+  shiftId: string;
+  business: { name: string };
+  branch: { name: string; timezone: string };
+  openedAt: string;
+  closedAt: string | null;
+  openedBy: string | null;
+  closedBy: string | null;
+  sales: {
+    orders: number;
+    revenue: number;
+    discounts: number;
+    serviceCharges: number;
+  };
+  cancellations: { orders: number; ordersAmount: number };
+  payments: { method: string; amount: number; count: number }[];
+  totalPayments: number;
+  refunds: { method: string; amount: number; count: number }[];
+  totalRefunds: number;
+  expenses: { rows: unknown[]; market: number; operating: number };
+  profit: {
+    costOfGoods: number;
+    grossProfit: number;
+    netResult: number;
+  } | null;
+  cash: {
+    opening: number;
+    movementsIn: number;
+    movementsOut: number;
+    expected: number;
+    counted: number | null;
+    variance: number | null;
+  };
+  products: { name: string; quantity: number; total: number }[];
+  closeNote: string | null;
+};

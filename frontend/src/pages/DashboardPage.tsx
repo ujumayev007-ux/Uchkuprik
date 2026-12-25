@@ -27,7 +27,6 @@ export function DashboardPage() {
       />
       <div className="grid-cards">
         <ClockCard />
-        <BalanceCard compact />
         <section className="card">
           <h2>{t.dashboard.activeBranch}</h2>
           <p className="big">
@@ -71,6 +70,10 @@ export function DashboardPage() {
         <span aria-hidden="true">◈</span>
         {t.dashboard.nextModules}
       </p>
+      {/* The restaurant's balance: its own section at the bottom of the panel. */}
+      <div className="dashboard-balance">
+        <BalanceCard placement="dashboard" />
+      </div>
     </>
   );
 }

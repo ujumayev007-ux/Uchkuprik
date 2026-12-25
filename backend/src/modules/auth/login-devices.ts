@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import type { Request, Response } from 'express';
 import type { Services } from '../../context.js';
 import type { Db, Tx } from '../../db.js';
@@ -107,6 +107,8 @@ export type LoginGate =
       device: LoginDevice;
       // False when an unanswered request was already waiting (no new notification).
       created: boolean;
+      // One-time token the waiting screen keeps instead of the password (1.20.0).
+      completionToken: string;
     }
   | { status: 'rejected'; device: LoginDevice }
   | { status: 'blocked'; device: LoginDevice };
@@ -129,7 +131,10 @@ export const ADMIN_APPROVER_PERMISSION = 'users.manage';
 export async function firstStage(
   db: Db | Tx,
   user: { id: string; tenantId: string },
+  remote = false,
 ): Promise<'ADMIN' | 'OWNER'> {
+  // Signing in from the internet (fastfood.azum.uz) waits for the Owner only (1.20.0).
+  if (remote) return 'OWNER';
   if (await isOwner(db, user.tenantId, user.id)) return 'OWNER';
   const admin = await db.user.findFirst({
     where: {
@@ -255,7 +260,11 @@ export async function gateLogin(
     device?.status === 'APPROVED' &&
     (device.lastUsedAt ?? device.approvedAt ?? device.createdAt).getTime() <
       now.getTime() - IDLE_DAYS * DAY;
-  if (device?.status === 'APPROVED' && !idle) {
+  // A device approved on the restaurant network is not approved for the internet: a
+  // remote sign-in from it asks the Owner again (bound to this device and request).
+  const remoteNow = isRemoteRequest(req);
+  const lanOnly = device?.status === 'APPROVED' && remoteNow && !device.remote;
+  if (device?.status === 'APPROVED' && !idle && !lanOnly) {
     device = await tx.loginDevice.update({
       where: { id: device.id },
       data: { lastUsedAt: now, lastIp: ip, userAgent },
@@ -269,11 +278,12 @@ export async function gateLogin(
     device.expiresAt &&
     device.expiresAt > now
   ) {
+    const completionToken = randomBytes(32).toString('base64url');
     device = await tx.loginDevice.update({
       where: { id: device.id },
-      data: { lastIp: ip },
+      data: { lastIp: ip, completionHash: sha256(completionToken) },
     });
-    return { status: 'pending', device, created: false };
+    return { status: 'pending', device, created: false, completionToken };
   }
   if (device?.status === 'PENDING') {
     // Nobody answered in time.
@@ -334,8 +344,9 @@ export async function gateLogin(
   const expiresAt = new Date(
     now.getTime() + tenant.loginApprovalTtlMinutes * 60_000,
   );
-  const remote = isRemoteRequest(req);
-  const stage = await firstStage(tx, user);
+  const remote = remoteNow;
+  const stage = await firstStage(tx, user, remote);
+  const completionToken = randomBytes(32).toString('base64url');
   const request = {
     status: 'PENDING' as const,
     requestNonce: randomUUID(),
@@ -350,6 +361,8 @@ export async function gateLogin(
     remote,
     lastIp: ip,
     userAgent,
+    completionHash: sha256(completionToken),
+    completedAt: null,
   };
   device = device
     ? await tx.loginDevice.update({
@@ -402,7 +415,7 @@ export async function gateLogin(
     { dedupeKey: `device.approval:${device.requestNonce}`, now },
   );
   // The Owner's open app sees it on its next poll (Kirish qurilmalari, every 20 s).
-  return { status: 'pending', device, created: true };
+  return { status: 'pending', device, created: true, completionToken };
 }
 
 /** Who answers, in words (notifications). */

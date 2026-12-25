@@ -10,10 +10,9 @@ import {
 } from '../components/ReceiptSheet';
 import { normalizeLayout, pageCss } from '../lib/receipt';
 import { api } from '../lib/api';
-import { formatDateTime } from '../lib/format';
-import type { ShiftSummary } from '../lib/orders';
 import { copiesOf, type PrintPlan } from '../lib/print-rules';
-import { ShiftTotals } from './ShiftPage';
+import { loadZReport, zReportKey } from '../lib/zreport';
+import { ZReportSheet } from './ZReportsPage';
 
 type Business = {
   name: string;
@@ -143,18 +142,10 @@ export function ReceiptTestPage() {
 
 export function ZReportPage() {
   const { id } = useParams();
+  // The saved snapshot of the closed shift (never recomputed for printing).
   const report = useQuery({
-    queryKey: ['z-report', id],
-    queryFn: () =>
-      api<
-        ShiftSummary & {
-          business: Business;
-          branch: { name: string; address: string | null };
-          openedBy: string | null;
-          closedBy: string | null;
-          printRule?: PrintPlan;
-        }
-      >(`/shifts/${id}/report`),
+    queryKey: zReportKey(id ?? ''),
+    queryFn: () => loadZReport(id ?? ''),
   });
   const rule = report.data?.printRule;
   useAutoPrint(report.isSuccess && rule?.enabled !== false);
@@ -164,24 +155,11 @@ export function ZReportPage() {
   const data = report.data;
   return copiesOf(rule?.copies ?? 1).map((index) => (
     <div className="receipt" key={index}>
-      <Header business={data.business} branch={data.branch} />
-      <h1 className="receipt-title">{t.shift.zReport}</h1>
-      <div className="receipt-meta">
-        <span>
-          {t.shift.opened}: {formatDateTime(data.shift.openedAt)} ·{' '}
-          {data.openedBy}
-        </span>
-        {data.shift.closedAt && (
-          <span>
-            {t.shift.closed}: {formatDateTime(data.shift.closedAt)} ·{' '}
-            {data.closedBy}
-          </span>
-        )}
-        <span>
-          {t.shift.ordersPaid}: {data.ordersPaid}
-        </span>
-      </div>
-      <ShiftTotals summary={data} />
+      <Header business={data.report.business} branch={data.report.branch} />
+      <h1 className="receipt-title">
+        {t.shift.zReport} № {data.number}
+      </h1>
+      <ZReportSheet report={data.report} receipt />
       {index === 0 && (
         <button
           className="btn btn-primary btn-md no-print"

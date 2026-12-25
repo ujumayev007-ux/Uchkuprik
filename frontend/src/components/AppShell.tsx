@@ -153,6 +153,12 @@ export const navItems: NavItem[] = [
     visible: (me) => can(me, 'shifts.manage'),
   },
   {
+    to: '/z-hisobotlar',
+    label: t.zreport.nav,
+    icon: '🧾',
+    visible: (me) => can(me, 'shifts.manage') || can(me, 'reports.view'),
+  },
+  {
     to: '/hisobotlar',
     label: t.nav.reports,
     icon: '▤',

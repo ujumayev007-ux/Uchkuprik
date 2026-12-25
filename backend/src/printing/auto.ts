@@ -6,9 +6,13 @@ import {
   repeated,
 } from '../modules/orders/receipt-data.js';
 import { netPaid } from '../modules/orders/engine.js';
-import { shiftSummary } from '../modules/shifts/shifts.routes.js';
 import { loadPrintRules, type PrintRule, type ReceiptType } from './rules.js';
-import { deliverySlip, refundSlip, shiftReportSlip } from './slips.js';
+import {
+  deliverySlip,
+  refundSlip,
+  zReportSlip,
+  type ZSlipSnapshot,
+} from './slips.js';
 
 /**
  * Chop etish qoidalari with a printer: the server prints these receipt types by itself
@@ -248,62 +252,50 @@ export async function printRefund(
   });
 }
 
-/** The Z report on the shift's branch printer when the shift closes. */
-export async function printShiftReport(services: Services, shiftId: string) {
+/**
+ * Z-report on the network printer of the «Smena hisoboti» rule (1.20.0): the saved
+ * snapshot, never recomputed. `seq` makes every reprint its own job; the closing
+ * print happens once (purpose ZREPORT:<id>:0). Null: no such printer.
+ */
+export async function printZReport(
+  services: Services,
+  reportId: string,
+  options: { seq: number; reprint: boolean },
+) {
   const { db } = services;
   return db.$transaction(async (tx) => {
-    const shift = await tx.cashShift.findUnique({ where: { id: shiftId } });
-    if (!shift) return null;
-    const rule = (await loadPrintRules(tx, shift.tenantId)).SHIFT_REPORT;
-    const printer = await rulePrinter(tx, shift.tenantId, shift.branchId, rule);
+    const report = await tx.zReport.findUnique({ where: { id: reportId } });
+    if (!report) return null;
+    const rule = (await loadPrintRules(tx, report.tenantId)).SHIFT_REPORT;
+    const printer = await rulePrinter(
+      tx,
+      report.tenantId,
+      report.branchId,
+      rule,
+    );
     if (!printer) return null;
-    const purpose = `SHIFT:${shift.id}`;
-    if (
-      await tx.printJob.count({ where: { tenantId: shift.tenantId, purpose } })
-    )
-      return null;
-    const [summary, tenant, branch, users] = await Promise.all([
-      shiftSummary(tx, shift.id),
-      tx.tenant.findUniqueOrThrow({ where: { id: shift.tenantId } }),
-      tx.branch.findUniqueOrThrow({ where: { id: shift.branchId } }),
-      tx.user.findMany({
-        where: {
-          id: { in: [shift.openedById, shift.closedById ?? shift.openedById] },
-        },
-        select: { id: true, displayName: true },
-      }),
-    ]);
-    const name = (id: string | null) =>
-      users.find((user) => user.id === id)?.displayName ?? null;
-    const single = shiftReportSlip({
+    const purpose = `ZREPORT:${report.id}:${options.seq}`;
+    const done = await tx.printJob.findFirst({
+      where: { tenantId: report.tenantId, purpose },
+      select: { id: true },
+    });
+    if (done) return done;
+    const single = zReportSlip({
       paperWidth: printer.paperWidth,
-      business: tenant.name,
-      branch: branch.name,
-      timezone: branch.timezone,
-      openedAt: shift.openedAt,
-      closedAt: shift.closedAt,
-      openedBy: name(shift.openedById),
-      closedBy: name(shift.closedById),
-      openingCash: shift.openingCash,
-      payments: summary.payments,
-      refunds: summary.refunds,
-      movements: summary.movements,
-      ordersPaid: summary.ordersPaid,
-      totalPayments: summary.totalPayments,
-      totalRefunds: summary.totalRefunds,
-      expectedCash: summary.expectedCash,
-      countedCash: shift.countedCash,
-      variance: shift.variance,
+      snapshot: report.data as unknown as ZSlipSnapshot,
+      showProfit: false,
+      reprint: options.reprint,
     });
     return tx.printJob.create({
       data: {
-        tenantId: shift.tenantId,
+        tenantId: report.tenantId,
         printerId: printer.id,
         orderId: null,
         kind: printer.kind,
         purpose,
-        payload: repeated(single, rule?.copies ?? 1),
+        payload: repeated(single, options.reprint ? 1 : (rule?.copies ?? 1)),
       },
+      select: { id: true },
     });
   });
 }

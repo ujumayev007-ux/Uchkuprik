@@ -2,6 +2,7 @@
 // must provide the same keys (enforced by the Catalog type in i18n.ts).
 import { control, owner } from './owner-uz';
 import { appUpdates, balance, ownerAccounts, ownerRemote } from './access-uz';
+import { zreport } from './zreport-uz';
 
 export const uz = {
   owner,
@@ -10,6 +11,7 @@ export const uz = {
   appUpdates,
   ownerAccounts,
   ownerRemote,
+  zreport,
   common: {
     save: 'Saqlash',
     cancel: 'Bekor qilish',
@@ -3124,13 +3126,23 @@ export const uz = {
     open: 'Ochish',
     recovery:
       'Restoran egasi telefonini yoki kompyuterini yo‘qotsa: server (kassa) kompyuterida yoki tasdiqlangan terminalda o‘z hisobi bilan kirib shu sahifada tasdiqlaydi. Parol esdan chiqqan bo‘lsa — dastur sotuvchisining qo‘llab-quvvatlash xizmati orqali odatdagi parol tiklash tartibi.',
+    kinds: {
+      DESKTOP: 'Kompyuter (FastFood Server / Terminal yoki brauzer)',
+      PHONE: 'Telefon',
+      TABLET: 'Planshet',
+      BROWSER: 'Brauzer',
+    } as Record<string, string>,
+    networkRemote:
+      'Internet orqali (fastfood.azum.uz). Joylashuvni faqat IP manzil bo‘yicha taxmin qilish mumkin — dastur joyni aniqlamaydi.',
+    networkLocal: 'Restoran tarmog‘i (LAN)',
+    restaurant: 'Restoran',
     waitingTitle: 'Tasdiq kutilmoqda',
     waitingText:
       'Bu qurilmadan ({device}) birinchi marta kiryapsiz. So‘rov ko‘rib chiqilmoqda. Tasdiqlangach kirish o‘zi davom etadi — oynani yopmang.',
     waitingStage: {
       ADMIN:
         'Hozir: restoran Admini tasdig‘i kutilmoqda. Admin tasdiqlagach, kerak bo‘lsa restoran egasi (Owner) ham tasdiqlaydi.',
-      OWNER: 'Hozir: restoran egasining (Owner) tasdig‘i kutilmoqda.',
+      OWNER: 'Restoran egasining tasdig‘i kutilmoqda.',
     } as Record<string, string>,
     waitingRemote:
       'Bu masofaviy kirish (fastfood.azum.uz orqali) — restoran egasining tasdig‘i albatta kerak.',
@@ -3143,6 +3155,10 @@ export const uz = {
       'Bu qurilmadan kirish rad etildi. Admin yoki restoran egasi (Owner) «Qayta so‘rashga ruxsat» bersa, qayta kirib yangi so‘rov yuborasiz.',
     expiredNow:
       'So‘rov muddati tugadi, javob berilmadi. Qayta kirib yangi so‘rov yuboring.',
+    completeStale:
+      'Bu so‘rov bilan kirib bo‘lmaydi: u ishlatilgan, bekor qilingan yoki muddati o‘tgan. Qayta kirib yangi so‘rov yuboring.',
+    waitingSafe:
+      'Parolingiz bu ekranda saqlanmaydi: tasdiqdan keyin kirish bir martalik xavfsiz kalit bilan yakunlanadi.',
   },
   combos: {
     tab: 'Setlar',

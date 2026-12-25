@@ -11,16 +11,20 @@ import {
   ADMIN_APPROVER_PERMISSION,
   TTL_MAX,
   TTL_MIN,
+  isRemoteRequest,
   loginDeviceCookie,
   ownerApprovalRequired,
   ownerView,
   publicRequest,
 } from './login-devices.js';
 import {
+  cookieNames,
+  createSession,
   getAuth,
   parseCookie,
   requireAuth,
   requireRecentAuth,
+  setCookie,
   type AuthContext,
 } from './session.js';
 
@@ -84,6 +88,166 @@ export function loginDevicesRouter(services: Services) {
     if (!device) throw errors.notFound();
     res.json(publicRequest(device, now()));
   });
+
+  // --- The waiting device, after the Owner approved: the sign-in finishes once ---
+  // Proof: this browser's device key (cookie) + the request id + the one-time token the
+  // waiting screen got instead of keeping the password. Bound to the restaurant, the
+  // employee, this device and this request; a second use, another device, another
+  // restaurant, an expired, rejected, revoked or blocked request never signs in.
+  router.post(
+    '/auth/login-device/complete',
+    statusLimiter,
+    async (req, res) => {
+      const input = parse(
+        z.object({
+          requestId: z.uuid(),
+          token: z.string().min(20).max(200),
+        }),
+        req.body,
+      );
+      const key = parseCookie(
+        req.headers.cookie,
+        loginDeviceCookie(services.secureCookies),
+      );
+      const refused = (
+        reason: string,
+        device?: { id: string; tenantId: string; userId: string },
+      ) =>
+        audit(db, req, {
+          ...(device
+            ? { tenantId: device.tenantId, actorUserId: device.userId }
+            : {}),
+          action: 'auth.device.complete',
+          outcome: 'DENIED',
+          ...(device
+            ? { entityType: 'login_device', entityId: device.id }
+            : {}),
+          data: { reason },
+        });
+      if (!key) {
+        await refused('no_device_key');
+        throw errors.notFound();
+      }
+      const device = await db.loginDevice.findFirst({
+        where: { id: input.requestId, keyHash: sha256(key) },
+        include: { user: { include: { tenant: true } } },
+      });
+      if (
+        !device ||
+        !device.completionHash ||
+        device.completionHash !== sha256(input.token)
+      ) {
+        await refused('unknown_request', device ?? undefined);
+        throw errors.notFound();
+      }
+      const remote = isRemoteRequest(req);
+      const relayTenant = (req as Request & { ffRelayTenant?: string })
+        .ffRelayTenant;
+      if (
+        device.remote !== remote ||
+        (remote && relayTenant !== device.tenantId)
+      ) {
+        await refused('other_network', device);
+        throw new AppError(403, 'REQUEST_STALE', 'loginDeviceRequestStale');
+      }
+      if (device.status !== 'APPROVED') {
+        await refused(`status_${device.status.toLowerCase()}`, device);
+        throw new AppError(409, 'REQUEST_STALE', 'loginDeviceRequestStale');
+      }
+      if (device.completedAt) {
+        await refused('already_used', device);
+        throw new AppError(409, 'REQUEST_STALE', 'loginDeviceRequestStale');
+      }
+      // Approved for this request (not an older approval), within the answer time.
+      const answerTtlMs = device.user.tenant.loginApprovalTtlMinutes * 60_000;
+      if (
+        !device.approvedAt ||
+        !device.requestedAt ||
+        device.approvedAt < device.requestedAt ||
+        now().getTime() - device.approvedAt.getTime() > answerTtlMs
+      ) {
+        await refused('expired', device);
+        throw new AppError(409, 'REQUEST_STALE', 'loginDeviceRequestStale');
+      }
+      const user = device.user;
+      if (
+        user.status !== 'ACTIVE' ||
+        user.deletedAt ||
+        (user.lockedUntil && user.lockedUntil > now()) ||
+        user.tenant.status !== 'ACTIVE'
+      ) {
+        await refused('user_unavailable', device);
+        throw new AppError(401, 'INVALID_CREDENTIALS', 'invalidCredentials');
+      }
+      const mfaPending = user.mfaEnabledAt !== null;
+      const created = await db.$transaction(async (tx) => {
+        // Used once: the first finish wins, a replay finds completedAt set.
+        const used = await tx.loginDevice.updateMany({
+          where: { id: device.id, completedAt: null, status: 'APPROVED' },
+          data: {
+            completedAt: now(),
+            completionHash: null,
+            lastUsedAt: now(),
+            lastIp: req.ip ?? null,
+          },
+        });
+        if (!used.count) return null;
+        const branch = await tx.branch.findFirst({
+          where: {
+            tenantId: user.tenantId,
+            isActive: true,
+            deletedAt: null,
+            ...(user.allBranches
+              ? {}
+              : { users: { some: { userId: user.id } } }),
+          },
+          orderBy: { createdAt: 'asc' },
+          select: { id: true },
+        });
+        await tx.user.update({
+          where: { id: user.id },
+          data: { failedLoginCount: 0, lockedUntil: null, lastLoginAt: now() },
+        });
+        const session = await createSession(tx, services, {
+          tenantId: user.tenantId,
+          userId: user.id,
+          authMethod: 'PASSWORD',
+          mfaVerified: !mfaPending,
+          branchId: branch?.id ?? null,
+          deviceId: null,
+          loginDeviceId: device.id,
+          req,
+        });
+        await audit(tx, req, {
+          tenantId: user.tenantId,
+          actorUserId: user.id,
+          action: 'auth.login',
+          entityType: 'session',
+          entityId: session.session.id,
+          data: {
+            via: 'device_approval_completion',
+            loginDeviceId: device.id,
+            device: device.name,
+            remote: device.remote,
+            mfaPending,
+          },
+        });
+        return session;
+      });
+      if (!created) {
+        await refused('already_used', device);
+        throw new AppError(409, 'REQUEST_STALE', 'loginDeviceRequestStale');
+      }
+      setCookie(
+        res,
+        services,
+        cookieNames(services.secureCookies).session,
+        created.token,
+        created.maxAgeMs,
+      );
+      res.json({ mfaRequired: mfaPending });
+    },
+  );
 
   // --- Admin and restaurant owner ---
 

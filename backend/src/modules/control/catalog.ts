@@ -214,7 +214,14 @@ export const featureCatalog: FeatureDef[] = [
     group: 'Kassa smenasi',
     label: 'Smenani va smena hisobotini ko‘rish',
     menuPath: '/smena',
-    routes: ['GET /shifts', 'GET /shifts/current', 'GET /shifts/:id/report'],
+    routes: [
+      'GET /shifts',
+      'GET /shifts/current',
+      'GET /shifts/:id/report',
+      'GET /shifts/:id/z-report',
+      'GET /shifts/:id/z-report/export',
+      'GET /z-reports',
+    ],
   }),
   f({
     key: 'shift.open',
@@ -229,7 +236,14 @@ export const featureCatalog: FeatureDef[] = [
     kind: 'button',
     group: 'Kassa smenasi',
     label: 'Smenani yopish',
-    routes: ['POST /shifts/:id/close'],
+    routes: ['POST /shifts/:id/close', 'POST /shifts/:id/z-report/prints'],
+  }),
+  f({
+    key: 'shift.zreport.reprint',
+    kind: 'button',
+    group: 'Kassa smenasi',
+    label: 'Z-hisobotni qayta chop etish',
+    routes: ['POST /shifts/:id/z-report/reprint'],
   }),
   f({
     key: 'cash.movements',

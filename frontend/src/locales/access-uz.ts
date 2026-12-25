@@ -45,6 +45,8 @@ export const balance = {
   loadError: 'Balansni yuklab bo‘lmadi.',
   open: 'Batafsil',
   periodFor: 'Davr',
+  recent: 'Oxirgi amallar',
+  allHistory: 'Balans tarixi →',
 };
 
 export const appUpdates = {

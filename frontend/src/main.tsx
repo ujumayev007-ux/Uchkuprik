@@ -78,6 +78,7 @@ import { ApprovalsPage, TrainingPage } from './pages/TrainingPage';
 import { FranchisePage, FranchisePortalPage } from './pages/FranchisePage';
 import { ReportsPage } from './pages/ReportsPage';
 import { ShiftPage } from './pages/ShiftPage';
+import { ZReportsPage } from './pages/ZReportsPage';
 import { PlatformTenantsPage } from './pages/PlatformTenantsPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { RolesPage } from './pages/RolesPage';
@@ -508,6 +509,16 @@ const router = createBrowserRouter([
         element: (
           <Guard allow={(me) => can(me, 'shifts.manage')}>
             <ShiftPage />
+          </Guard>
+        ),
+      },
+      {
+        path: '/z-hisobotlar',
+        element: (
+          <Guard
+            allow={(me) => can(me, 'shifts.manage') || can(me, 'reports.view')}
+          >
+            <ZReportsPage />
           </Guard>
         ),
       },

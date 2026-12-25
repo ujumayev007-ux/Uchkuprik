@@ -124,6 +124,7 @@ export const messages = {
     'Bu o‘zgarishdan keyin to‘langan summa buyurtma summasidan oshib ketadi. Avval pulni qaytaring.',
   shiftRequired: 'To‘lov qabul qilish uchun kassa smenasini oching.',
   shiftAlreadyOpen: 'Bu kassada smena allaqachon ochiq.',
+  shiftNotClosed: 'Z-hisobot smena yopilgandan keyin tayyor bo‘ladi.',
   amountExceedsDue: 'To‘lov summasi qolgan qarzdan oshmasligi kerak.',
   insufficientCash: 'Berilgan naqd pul to‘lov summasidan kam.',
   notFullyPaid: 'Buyurtma to‘liq to‘lanmagan.',

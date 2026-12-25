@@ -20,6 +20,8 @@ type DeviceRequest = {
   remote?: boolean;
   deviceName: string;
   expiresAt: string | null;
+  // One-time token kept instead of the password (servers from 1.20.0).
+  completionToken?: string;
 };
 const text = t.loginDevices;
 
@@ -100,8 +102,12 @@ export function LoginPage() {
         caught instanceof ApiError &&
         caught.code === 'DEVICE_APPROVAL_PENDING'
       ) {
-        // The password stays only in this screen's memory until the Owner answers.
-        setWaiting(caught.details as DeviceRequest);
+        const request = caught.details as DeviceRequest;
+        // With a one-time token the password is forgotten right away: after the Owner's
+        // approval the sign-in finishes with the token. Older servers give no token,
+        // then the password stays only in this screen's memory until the answer.
+        if (request.completionToken) setPassword('');
+        setWaiting(request);
         setNotice(null);
         return;
       }
@@ -120,6 +126,37 @@ export function LoginPage() {
     }
   }, [tenant, username, password, client, navigate, health.data]);
 
+  // After the approval: finishes this very request once (no password sent again).
+  const finish = useCallback(
+    async (request: DeviceRequest) => {
+      try {
+        await post('/auth/login-device/complete', {
+          requestId: request.requestId,
+          token: request.completionToken,
+        });
+        setWaiting(null);
+        try {
+          localStorage.setItem(TENANT_KEY, tenant.trim().toLowerCase());
+        } catch {
+          /* Remembering the business code is a convenience only. */
+        }
+        await client.invalidateQueries({ queryKey: meKey });
+        navigate('/', { replace: true });
+      } catch (caught) {
+        setWaiting(null);
+        setPassword('');
+        setNotice(
+          caught instanceof ApiError && caught.code === 'REQUEST_STALE'
+            ? text.completeStale
+            : text.expiredNow,
+        );
+      } finally {
+        resubmitting.current = false;
+      }
+    },
+    [tenant, client, navigate],
+  );
+
   useEffect(() => {
     if (!waiting) return;
     let stopped = false;
@@ -132,7 +169,8 @@ export function LoginPage() {
         if (state.status === 'APPROVED' && !resubmitting.current) {
           resubmitting.current = true;
           setNotice(text.approvedNow);
-          void signIn();
+          if (waiting.completionToken) void finish(waiting);
+          else void signIn();
         } else if (state.status === 'PENDING') {
           // The Admin may have passed the request on to the Owner: show the new stage.
           setWaiting((current) =>
@@ -167,7 +205,7 @@ export function LoginPage() {
       stopped = true;
       window.clearInterval(timer);
     };
-  }, [waiting, signIn]);
+  }, [waiting, signIn, finish]);
 
   if (waiting)
     return (
@@ -184,6 +222,9 @@ export function LoginPage() {
             </p>
           )}
           {waiting.remote && <p className="muted">{text.waitingRemote}</p>}
+          {waiting.completionToken && (
+            <p className="muted small">{text.waitingSafe}</p>
+          )}
           {waiting.expiresAt && (
             <p className="muted">
               {text.waitingUntil.replace(
